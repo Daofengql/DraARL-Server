@@ -9,7 +9,7 @@ import { TabPanel } from '../../components/common/TabPanel'
 import { getOperatorLogs } from './api'
 import { EVENT_TYPE_COLORS, EVENT_TYPES, formatOperatorTimestamp, getEventTypeLabel } from './eventTypes'
 
-const operatorLogsTabIndex = 6
+const operatorLogsTabIndex = 7
 
 export function OperatorLogsTab({ value }: { value: number }) {
   const [logs, setLogs] = useState<OperatorLog[]>([])

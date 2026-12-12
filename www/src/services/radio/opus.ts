@@ -877,6 +877,7 @@ interface MixerStream {
   groupId: number
   decoder: OpusDecoder<16000> | null
   decoderReady: Promise<void> | null
+  decoderInitialized: boolean
   nextStartTime: number
   chain: Promise<void>
   sources: Set<AudioBufferSourceNode>
@@ -890,9 +891,109 @@ export function resolveMixerStartTime(nextStartTime: number, now: number, startu
   return nextStartTime > now ? nextStartTime : now + startupBuffer
 }
 
+const SPECTRUM_FFT_SIZE = 256
+const SPECTRUM_HALF_BINS = SPECTRUM_FFT_SIZE / 2
+const SPECTRUM_MIN_DB = -76
+const SPECTRUM_MAX_DB = -16
+const PCM_SPECTRUM_TTL_MS = 500
+
+const SPECTRUM_HANN_WINDOW = (() => {
+  const win = new Float32Array(SPECTRUM_FFT_SIZE)
+  for (let i = 0; i < SPECTRUM_FFT_SIZE; i++) {
+    win[i] = 0.5 * (1 - Math.cos((2 * Math.PI * i) / (SPECTRUM_FFT_SIZE - 1)))
+  }
+  return win
+})()
+
+function mapFrequencyBinsToBars(
+  bins: ArrayLike<number>,
+  binScale: number,
+  sampleRate: number,
+  barCount: number,
+  out: number[],
+  envelopeScale = 1,
+): void {
+  const binCount = bins.length
+  if (binCount <= 0 || barCount <= 0) {
+    out.fill(0)
+    return
+  }
+  const nyquist = (sampleRate > 0 ? sampleRate : OPUS_SAMPLE_RATE) / 2
+  const minFreq = Math.min(120, nyquist * 0.25)
+  const maxFreq = Math.min(4400, nyquist * 0.9)
+  const ratio = Math.max(1.01, maxFreq / Math.max(1, minFreq))
+  const hzPerBin = nyquist / binCount
+
+  for (let i = 0; i < barCount; i++) {
+    const fLow = minFreq * Math.pow(ratio, i / barCount)
+    const fHigh = minFreq * Math.pow(ratio, (i + 1) / barCount)
+    const start = Math.max(1, Math.min(binCount - 1, Math.floor(fLow / hzPerBin)))
+    const end = Math.max(start + 1, Math.min(binCount, Math.ceil(fHigh / hzPerBin)))
+    let peak = 0
+    for (let bin = start; bin < end; bin++) {
+      if (bins[bin] > peak) peak = bins[bin]
+    }
+    const normalized = (peak / binScale) * envelopeScale
+    out[i] = normalized > 1 ? 1 : normalized < 0 ? 0 : normalized
+  }
+}
+
+function radix2FFT(re: Float32Array, im: Float32Array): void {
+  const n = re.length
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1
+    while (j & bit) {
+      j ^= bit
+      bit >>= 1
+    }
+    j ^= bit
+    if (i < j) {
+      const tr = re[i]
+      re[i] = re[j]
+      re[j] = tr
+      const ti = im[i]
+      im[i] = im[j]
+      im[j] = ti
+    }
+  }
+  for (let len = 2; len <= n; len <<= 1) {
+    const half = len >> 1
+    const angle = (-2 * Math.PI) / len
+    const wStepRe = Math.cos(angle)
+    const wStepIm = Math.sin(angle)
+    for (let i = 0; i < n; i += len) {
+      let wRe = 1
+      let wIm = 0
+      for (let j = 0; j < half; j++) {
+        const even = i + j
+        const odd = even + half
+        const tRe = wRe * re[odd] - wIm * im[odd]
+        const tIm = wRe * im[odd] + wIm * re[odd]
+        re[odd] = re[even] - tRe
+        im[odd] = im[even] - tIm
+        re[even] += tRe
+        im[even] += tIm
+        const nextWRe = wRe * wStepRe - wIm * wStepIm
+        wIm = wRe * wStepIm + wIm * wStepRe
+        wRe = nextWRe
+      }
+    }
+  }
+}
+
+export interface MultiChannelAudioMixerOptions {
+  enableChannelAnalysers?: boolean
+  analyserFftSize?: number
+}
+
+interface PcmSpectrumSnapshot {
+  bins: Float32Array
+  updatedAt: number
+}
+
 /**
  * 多流 Opus 混音器。
- * 每个来源流使用独立解码器和时间轴，各频道经独立增益节点汇入主混音总线。
+ * 每个来源流使用独立解码器和时间轴，各频道经独立增益节点（可选前置 AnalyserNode）汇入主混音总线。
  */
 export class MultiChannelAudioMixer {
   private audioContext: AudioContext | null = null
@@ -900,11 +1001,36 @@ export class MultiChannelAudioMixer {
   private compressor: DynamicsCompressorNode | null = null
   private streams = new Map<string, MixerStream>()
   private channelGains = new Map<number, GainNode>()
+  private channelAnalysers = new Map<number, AnalyserNode>()
+  private channelFreqBuffers = new Map<number, Uint8Array<ArrayBuffer>>()
+  private channelTimeBuffers = new Map<number, Uint8Array<ArrayBuffer>>()
+  private channelPcmSpectra = new Map<number, PcmSpectrumSnapshot>()
   private channelVolumes = new Map<number, number>()
+  private readonly fftRe = new Float32Array(SPECTRUM_FFT_SIZE)
+  private readonly fftIm = new Float32Array(SPECTRUM_FFT_SIZE)
+  private readonly enableChannelAnalysers: boolean
+  private readonly analyserFftSize: number
   private volume = 0.8
   private muted = false
   private startupBuffer = 0.16
   private playbackStats = { late: 0, droppedBacklog: 0 }
+
+  constructor(options: MultiChannelAudioMixerOptions = {}) {
+    this.enableChannelAnalysers = Boolean(options.enableChannelAnalysers)
+    this.analyserFftSize = options.analyserFftSize ?? SPECTRUM_FFT_SIZE
+  }
+
+  getAudioContextState(): AudioContextState | 'uninitialized' {
+    return this.audioContext ? this.audioContext.state : 'uninitialized'
+  }
+
+  getVolume(): number {
+    return this.volume
+  }
+
+  isMuted(): boolean {
+    return this.muted
+  }
 
   setPlaybackBuffer(milliseconds: 80 | 160 | 240): void {
     this.startupBuffer = milliseconds / 1000
@@ -957,6 +1083,24 @@ export class MultiChannelAudioMixer {
     await stream.chain
   }
 
+  /**
+   * 在浏览器 AudioContext 尚未解锁前（如未点击开启音频的投屏值守模式），
+   * 仅解码瞬时 Opus 帧计算 256 点语音频谱用于驱动声谱显示，不创建 AudioContext 也不留存音频。
+   */
+  async previewSpectrum(streamKey: string, groupId: number, opusData: Uint8Array): Promise<void> {
+    if (!this.enableChannelAnalysers || !streamKey || groupId <= 0 || opusData.length === 0) return
+    const stream = this.getOrCreateStream(streamKey, groupId)
+    try {
+      const combined = await this.decodePacketToPCM(stream, opusData)
+      if (!combined || stream.stopped) return
+      stream.lastActiveAt = Date.now()
+      this.updatePcmSpectrum(groupId, combined)
+      this.pruneInactiveStreams()
+    } catch {
+      // Malformed/mock Opus packets in preview mode never disrupt live card display.
+    }
+  }
+
   private getOrCreateStream(streamKey: string, groupId: number): MixerStream {
     const existing = this.streams.get(streamKey)
     if (existing) return existing
@@ -965,6 +1109,7 @@ export class MultiChannelAudioMixer {
       groupId,
       decoder: null,
       decoderReady: null,
+      decoderInitialized: false,
       nextStartTime: 0,
       chain: Promise.resolve(),
       sources: new Set(),
@@ -986,13 +1131,21 @@ export class MultiChannelAudioMixer {
       stream.decoderReady = stream.decoder.ready
     }
     await stream.decoderReady
-    return stream.decoder
+    stream.decoderInitialized = true
+    if (stream.stopped && stream.decoder) {
+      try {
+        stream.decoder.free()
+      } catch {
+        // Ignore duplicate free after asynchronous teardown.
+      }
+      stream.decoder = null
+    }
+    return stream.decoder as OpusDecoder<16000>
   }
 
-  private async decodeAndSchedule(stream: MixerStream, opusData: Uint8Array): Promise<void> {
-    if (!this.audioContext) return
+  private async decodePacketToPCM(stream: MixerStream, opusData: Uint8Array): Promise<Float32Array<ArrayBuffer> | null> {
     const decoder = await this.ensureDecoder(stream)
-    if (stream.stopped || !this.audioContext) return
+    if (stream.stopped) return null
     const decodedFrames: Float32Array[] = []
     let totalSamples = 0
 
@@ -1004,13 +1157,23 @@ export class MultiChannelAudioMixer {
         totalSamples += channel.length
       }
     }
-    if (totalSamples === 0) return
+    if (totalSamples === 0) return null
 
     const combined = new Float32Array(totalSamples)
     let offset = 0
     for (const frame of decodedFrames) {
       combined.set(frame, offset)
       offset += frame.length
+    }
+    return combined
+  }
+
+  private async decodeAndSchedule(stream: MixerStream, opusData: Uint8Array): Promise<void> {
+    if (!this.audioContext) return
+    const combined = await this.decodePacketToPCM(stream, opusData)
+    if (!combined || stream.stopped || !this.audioContext) return
+    if (this.enableChannelAnalysers) {
+      this.updatePcmSpectrum(stream.groupId, combined)
     }
 
     const context = this.audioContext
@@ -1032,7 +1195,7 @@ export class MultiChannelAudioMixer {
     audioBuffer.copyToChannel(combined, 0)
     const source = context.createBufferSource()
     source.buffer = audioBuffer
-    source.connect(this.getChannelGain(stream.groupId))
+    source.connect(this.getChannelInputNode(stream.groupId))
 
     const startTime = resolveMixerStartTime(stream.nextStartTime, now, this.startupBuffer)
     stream.nextStartTime = startTime + audioBuffer.duration
@@ -1069,6 +1232,149 @@ export class MultiChannelAudioMixer {
     gain.connect(this.masterGain)
     this.channelGains.set(groupId, gain)
     return gain
+  }
+
+  private getChannelInputNode(groupId: number): AudioNode {
+    const gain = this.getChannelGain(groupId)
+    if (!this.enableChannelAnalysers || !this.audioContext || typeof this.audioContext.createAnalyser !== 'function') {
+      return gain
+    }
+    const existing = this.channelAnalysers.get(groupId)
+    if (existing) return existing
+
+    const analyser = this.audioContext.createAnalyser()
+    analyser.fftSize = this.analyserFftSize
+    analyser.smoothingTimeConstant = 0.52
+    analyser.minDecibels = SPECTRUM_MIN_DB
+    analyser.maxDecibels = SPECTRUM_MAX_DB
+    analyser.connect(gain)
+    this.channelAnalysers.set(groupId, analyser)
+    return analyser
+  }
+
+  /**
+   * 仅在启用 enableChannelAnalysers 时对刚解码的 PCM 做零额外缓冲的瞬时频谱分析，
+   * 供起播缓冲期与未解锁音频前的实时频谱显示使用。
+   */
+  updatePcmSpectrum(groupId: number, pcmData: Float32Array): void {
+    if (!this.enableChannelAnalysers || groupId <= 0 || pcmData.length < 16) return
+    let snapshot = this.channelPcmSpectra.get(groupId)
+    if (!snapshot) {
+      snapshot = { bins: new Float32Array(SPECTRUM_HALF_BINS), updatedAt: 0 }
+      this.channelPcmSpectra.set(groupId, snapshot)
+    } else {
+      snapshot.bins.fill(0)
+    }
+
+    // 在当前帧内取最多两个窗口求峰值包络，既覆盖短音节又不保留历史帧。
+    const step = Math.max(1, Math.floor(Math.max(0, pcmData.length - SPECTRUM_FFT_SIZE) / 2))
+    const windowStarts =
+      pcmData.length > SPECTRUM_FFT_SIZE * 1.5
+        ? [0, pcmData.length - SPECTRUM_FFT_SIZE]
+        : [Math.max(0, Math.min(step, pcmData.length - SPECTRUM_FFT_SIZE))]
+
+    const normFactor = SPECTRUM_FFT_SIZE * 0.25
+    const dbRange = SPECTRUM_MAX_DB - SPECTRUM_MIN_DB
+
+    for (const winStart of windowStarts) {
+      this.fftRe.fill(0)
+      this.fftIm.fill(0)
+      const count = Math.min(SPECTRUM_FFT_SIZE, pcmData.length - winStart)
+      for (let i = 0; i < count; i++) {
+        this.fftRe[i] = pcmData[winStart + i] * SPECTRUM_HANN_WINDOW[i]
+      }
+      radix2FFT(this.fftRe, this.fftIm)
+
+      for (let bin = 1; bin < SPECTRUM_HALF_BINS; bin++) {
+        const mag = Math.hypot(this.fftRe[bin], this.fftIm[bin]) / normFactor
+        const db = 20 * Math.log10(Math.max(mag, 1e-6))
+        const normalized = Math.max(0, Math.min(1, (db - SPECTRUM_MIN_DB) / dbRange))
+        if (normalized > snapshot.bins[bin]) {
+          snapshot.bins[bin] = normalized
+        }
+      }
+    }
+    snapshot.updatedAt = Date.now()
+  }
+
+  /**
+   * 读取指定频道实时音频电平（0-1，基于时域 RMS，零逐帧分配）。
+   * 仅在启用 enableChannelAnalysers 时返回有效值。
+   */
+  getChannelLevel(groupId: number): number {
+    const analyser = this.channelAnalysers.get(groupId)
+    if (analyser && this.audioContext && this.audioContext.state === 'running') {
+      let buffer = this.channelTimeBuffers.get(groupId)
+      if (!buffer || buffer.length !== analyser.fftSize) {
+        buffer = new Uint8Array(new ArrayBuffer(analyser.fftSize))
+        this.channelTimeBuffers.set(groupId, buffer)
+      }
+      analyser.getByteTimeDomainData(buffer)
+      let sumSquares = 0
+      for (let i = 0; i < buffer.length; i++) {
+        const normalized = (buffer[i] - 128) / 128
+        sumSquares += normalized * normalized
+      }
+      const rms = Math.sqrt(sumSquares / buffer.length)
+      const level = Math.min(1, rms * 2.8)
+      if (level > 0.005) return level
+    }
+
+    const pcmSnapshot = this.channelPcmSpectra.get(groupId)
+    if (!pcmSnapshot) return 0
+    const age = Date.now() - pcmSnapshot.updatedAt
+    if (age >= PCM_SPECTRUM_TTL_MS) return 0
+    let peak = 0
+    for (let i = 1; i < pcmSnapshot.bins.length; i++) {
+      if (pcmSnapshot.bins[i] > peak) peak = pcmSnapshot.bins[i]
+    }
+    const fade = 1 - Math.max(0, (age - 150) / (PCM_SPECTRUM_TTL_MS - 150))
+    return peak * fade
+  }
+
+  /**
+   * 读取指定频道实时频谱条能量（长度为 barCount，每项 0-1，复用内部缓冲降低 GC 开销）。
+   * 按语音频段（120Hz–4.4kHz）对数分布映射，兼顾 Web Audio AnalyserNode 与瞬时解码频谱。
+   */
+  getChannelSpectrum(groupId: number, barCount: number, out?: number[]): number[] {
+    const count = Math.max(1, Math.floor(barCount))
+    const result = out && out.length === count ? out : new Array<number>(count).fill(0)
+    const analyser = this.channelAnalysers.get(groupId)
+    if (analyser && this.audioContext && this.audioContext.state === 'running') {
+      const binCount = analyser.frequencyBinCount
+      if (binCount > 0) {
+        let buffer = this.channelFreqBuffers.get(groupId)
+        if (!buffer || buffer.length !== binCount) {
+          buffer = new Uint8Array(new ArrayBuffer(binCount))
+          this.channelFreqBuffers.set(groupId, buffer)
+        }
+        analyser.getByteFrequencyData(buffer)
+        let hasSignal = false
+        for (let i = 1; i < binCount; i++) {
+          if (buffer[i] > 0) {
+            hasSignal = true
+            break
+          }
+        }
+        if (hasSignal) {
+          mapFrequencyBinsToBars(buffer, 255, this.audioContext.sampleRate || OPUS_SAMPLE_RATE, count, result)
+          return result
+        }
+      }
+    }
+
+    const pcmSnapshot = this.channelPcmSpectra.get(groupId)
+    if (pcmSnapshot) {
+      const age = Date.now() - pcmSnapshot.updatedAt
+      if (age < PCM_SPECTRUM_TTL_MS) {
+        const fade = 1 - Math.max(0, (age - 150) / (PCM_SPECTRUM_TTL_MS - 150))
+        mapFrequencyBinsToBars(pcmSnapshot.bins, 1, OPUS_SAMPLE_RATE, count, result, fade)
+        return result
+      }
+    }
+
+    result.fill(0)
+    return result
   }
 
   setVolume(volume: number): void {
@@ -1110,7 +1416,14 @@ export class MultiChannelAudioMixer {
       }
       source.disconnect()
     }
-    stream.decoder?.free()
+    if (stream.decoder && stream.decoderInitialized) {
+      try {
+        stream.decoder.free()
+      } catch {
+        // Ignore double-free if WASM instance already released.
+      }
+      stream.decoder = null
+    }
     this.streams.delete(streamKey)
   }
 
@@ -1118,6 +1431,12 @@ export class MultiChannelAudioMixer {
     for (const [streamKey, stream] of this.streams) {
       if (stream.groupId === groupId) this.resetStream(streamKey)
     }
+    const analyser = this.channelAnalysers.get(groupId)
+    analyser?.disconnect()
+    this.channelAnalysers.delete(groupId)
+    this.channelFreqBuffers.delete(groupId)
+    this.channelTimeBuffers.delete(groupId)
+    this.channelPcmSpectra.delete(groupId)
     const gain = this.channelGains.get(groupId)
     gain?.disconnect()
     this.channelGains.delete(groupId)
@@ -1134,6 +1453,11 @@ export class MultiChannelAudioMixer {
 
   destroy(): void {
     for (const streamKey of [...this.streams.keys()]) this.resetStream(streamKey)
+    for (const analyser of this.channelAnalysers.values()) analyser.disconnect()
+    this.channelAnalysers.clear()
+    this.channelFreqBuffers.clear()
+    this.channelTimeBuffers.clear()
+    this.channelPcmSpectra.clear()
     for (const gain of this.channelGains.values()) gain.disconnect()
     this.channelGains.clear()
     this.masterGain?.disconnect()

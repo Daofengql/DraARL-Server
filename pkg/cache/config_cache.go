@@ -68,6 +68,14 @@ func accessDiscoveryConfigKey() string {
 	return "config:system:access_discovery:v2"
 }
 
+func registrationConfigKey() string {
+	return "config:system:registration:v1"
+}
+
+func publicMonitorConfigKey() string {
+	return "config:system:public_monitor:v1"
+}
+
 // allConfigsKey 所有配置缓存键
 func allConfigsKey() string {
 	return "config:all"
@@ -220,6 +228,46 @@ func (c *ConfigCache) GetAccessDiscoveryConfig(ctx context.Context) (*gormdb.Acc
 	return dbConfig, nil
 }
 
+// GetRegistrationConfig 获取用户注册配置（带缓存）。
+func (c *ConfigCache) GetRegistrationConfig(ctx context.Context) (*gormdb.RegistrationConfig, error) {
+	key := registrationConfigKey()
+
+	var config gormdb.RegistrationConfig
+	if err := c.cache.Get(ctx, key, &config); err == nil {
+		return &config, nil
+	}
+
+	dbConfig, err := gormdb.GetSiteConfigRepo().WithContext(ctx).GetRegistrationConfig()
+	if err != nil {
+		return nil, err
+	}
+	if dbConfig == nil {
+		return nil, nil
+	}
+	_ = c.cache.Set(ctx, key, dbConfig, 0)
+	return dbConfig, nil
+}
+
+// GetPublicMonitorConfig 获取公共实时监听大屏配置（带缓存）。
+func (c *ConfigCache) GetPublicMonitorConfig(ctx context.Context) (*gormdb.PublicMonitorConfig, error) {
+	key := publicMonitorConfigKey()
+
+	var config gormdb.PublicMonitorConfig
+	if err := c.cache.Get(ctx, key, &config); err == nil {
+		return &config, nil
+	}
+
+	dbConfig, err := gormdb.GetSiteConfigRepo().WithContext(ctx).GetPublicMonitorConfig()
+	if err != nil {
+		return nil, err
+	}
+	if dbConfig == nil {
+		return nil, nil
+	}
+	_ = c.cache.Set(ctx, key, dbConfig, 0)
+	return dbConfig, nil
+}
+
 // GetAllConfigs 获取所有配置（带缓存）
 func (c *ConfigCache) GetAllConfigs(ctx context.Context) ([]gormdb.SiteConfig, error) {
 	key := allConfigsKey()
@@ -277,6 +325,16 @@ func (c *ConfigCache) InvalidateAccessDiscoveryConfig(ctx context.Context) error
 	return c.cache.Delete(ctx, accessDiscoveryConfigKey())
 }
 
+// InvalidateRegistrationConfig 使用户注册配置缓存失效。
+func (c *ConfigCache) InvalidateRegistrationConfig(ctx context.Context) error {
+	return c.cache.Delete(ctx, registrationConfigKey())
+}
+
+// InvalidatePublicMonitorConfig 使公共实时监听大屏配置缓存失效。
+func (c *ConfigCache) InvalidatePublicMonitorConfig(ctx context.Context) error {
+	return c.cache.Delete(ctx, publicMonitorConfigKey())
+}
+
 // InvalidateAll 使所有配置缓存失效
 func (c *ConfigCache) InvalidateAll(ctx context.Context) error {
 	return c.cache.Delete(ctx,
@@ -285,6 +343,8 @@ func (c *ConfigCache) InvalidateAll(ctx context.Context) error {
 		systemInfoConfigKey(),
 		aprsConfigKey(),
 		accessDiscoveryConfigKey(),
+		registrationConfigKey(),
+		publicMonitorConfigKey(),
 	)
 }
 

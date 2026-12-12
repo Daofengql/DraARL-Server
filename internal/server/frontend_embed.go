@@ -132,6 +132,8 @@ func frontendTitleSuffix(requestPath string) string {
 		return " - 通信记录"
 	case "/relays":
 		return " - 中继台查询"
+	case "/monitor":
+		return " - 实时监听大屏"
 	case "/tools":
 		return " - 工具"
 	case "/docs":

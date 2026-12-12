@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { Box, Typography, Button, AppBar, Toolbar, Avatar, IconButton, Menu, MenuItem, Tooltip } from '@mui/material'
 import DarkMode from '@mui/icons-material/DarkMode'
 import Download from '@mui/icons-material/Download'
+import GraphicEq from '@mui/icons-material/GraphicEq'
 import LightMode from '@mui/icons-material/LightMode'
 import MenuIcon from '@mui/icons-material/Menu'
 import { useNavigate, useLocation, Link as RouterLink } from 'react-router-dom'
@@ -64,6 +65,7 @@ export function PublicHeader({ onMenuClick }: PublicHeaderProps) {
   // 导航项
   const navItems: Array<{ label: string; path?: string; href?: string; external?: boolean; icon: React.ReactNode }> = [
     { label: '首页', path: '/', icon: <HomeIcon /> },
+    ...(config?.monitor_enabled ? [{ label: '实时大屏', path: '/monitor', icon: <GraphicEq /> }] : []),
     { label: '中继查询', path: '/relays', icon: <AntennaIcon /> },
     { label: '工具', path: '/tools', icon: <ToolsIcon /> },
     { label: '技术交流', path: '/forum', icon: <ForumIcon /> },

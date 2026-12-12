@@ -5,6 +5,7 @@ import (
 
 	gormdb "draarl/internal/gormdb"
 	oplog "draarl/internal/log"
+	"draarl/internal/publicmonitor"
 	"draarl/pkg/cache"
 
 	"github.com/gin-gonic/gin"
@@ -89,6 +90,7 @@ func (h *CacheMetricsHandler) ClearAllCache(c *gin.Context) {
 		})
 		return
 	}
+	publicmonitor.InvalidateCache()
 
 	// 记录审计日志
 	username, _ := c.Get("username")

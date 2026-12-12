@@ -14,6 +14,7 @@ const routeTitleMap: Record<string, string> = {
   '/profile': '个人中心',
   '/comm-records': '通信记录',
   '/relays': '中继台查询',
+  '/monitor': '实时监听大屏',
   '/tools': '工具',
   '/docs': '文档中心',
   '/downloads': '下载中心',

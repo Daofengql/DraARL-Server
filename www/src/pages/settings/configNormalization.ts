@@ -5,6 +5,8 @@ import type {
   BackendResponse,
   CommSettingsConfig,
   ConfigEntry,
+  PublicMonitorAdminResponse,
+  PublicMonitorConfig,
   RegistrationConfig,
   SiteConfigs,
   SMTPConfig,
@@ -19,6 +21,36 @@ export interface RawSiteConfigResponses {
   commSettings: BackendResponse<CommSettingsConfig>
   registration: BackendResponse<RegistrationConfig>
   smtp: BackendResponse<SMTPConfig>
+  publicMonitor?: BackendResponse<PublicMonitorAdminResponse>
+}
+
+export function normalizePublicMonitorConfig(raw?: Partial<PublicMonitorConfig> | null): PublicMonitorConfig {
+  const defaults = createDefaultSiteConfigs().publicMonitor
+  if (!raw) return defaults
+  return {
+    enabled: Boolean(raw.enabled),
+    allowed_group_ids: Array.isArray(raw.allowed_group_ids)
+      ? Array.from(new Set(raw.allowed_group_ids.filter((id): id is number => Number.isInteger(id) && id > 0)))
+      : [],
+    boards: Array.isArray(raw.boards)
+      ? raw.boards.map((board) => ({
+          id: typeof board?.id === 'string' ? board.id : '',
+          name: typeof board?.name === 'string' ? board.name : '',
+          group_ids: Array.isArray(board?.group_ids)
+            ? Array.from(new Set(board.group_ids.filter((id): id is number => Number.isInteger(id) && id > 0)))
+            : [],
+        }))
+      : [],
+    max_connections: Number.isInteger(raw.max_connections) && (raw.max_connections as number) > 0
+      ? (raw.max_connections as number)
+      : defaults.max_connections,
+    max_connections_per_ip: Number.isInteger(raw.max_connections_per_ip) && (raw.max_connections_per_ip as number) > 0
+      ? (raw.max_connections_per_ip as number)
+      : defaults.max_connections_per_ip,
+    max_groups_per_board: Number.isInteger(raw.max_groups_per_board) && (raw.max_groups_per_board as number) > 0
+      ? (raw.max_groups_per_board as number)
+      : defaults.max_groups_per_board,
+  }
 }
 
 function configValue(entries: ConfigEntry[] | undefined, key: string, fallback = ''): string {
@@ -53,6 +85,9 @@ export function normalizeSiteConfigs(responses: Partial<RawSiteConfigResponses>)
     configs.registration = responses.registration.data
   }
   if (responses.smtp?.code === 200 && responses.smtp.data) configs.smtp = responses.smtp.data
+  if (responses.publicMonitor?.code === 200 && responses.publicMonitor.data?.config) {
+    configs.publicMonitor = normalizePublicMonitorConfig(responses.publicMonitor.data.config)
+  }
 
   return configs
 }

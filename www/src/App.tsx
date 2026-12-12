@@ -30,6 +30,7 @@ const ForumPage = lazy(() => import('./pages/forum/ForumPage').then(m => ({ defa
 const AboutPage = lazy(() => import('./pages/about/AboutPage').then(m => ({ default: m.AboutPage })))
 const RadioPage = lazy(() => import('./pages/radio/RadioPage').then(m => ({ default: m.RadioPage })))
 const RelaySearchPage = lazy(() => import('./pages/relay-search/RelaySearchPage').then(m => ({ default: m.RelaySearchPage })))
+const PublicMonitorPage = lazy(() => import('./pages/monitor/PublicMonitorPage').then(m => ({ default: m.PublicMonitorPage })))
 const ToolsPage = lazy(() => import('./pages/tools/ToolsPage').then(m => ({ default: m.ToolsPage })))
 const AdminDashboardPage = lazy(() => import('./pages/admin/DashboardPage').then(m => ({ default: m.AdminDashboardPage })))
 const AdminDevicePage = lazy(() => import('./pages/admin/DevicePage').then(m => ({ default: m.AdminDevicePage })))
@@ -68,6 +69,9 @@ function App() {
 
         {/* 公开路由 - 中继台查询 */}
         <Route path="/relays" element={<PageSuspense><RelaySearchPage /></PageSuspense>} />
+
+        {/* 公开路由 - 公共实时监听大屏 */}
+        <Route path="/monitor" element={<PageSuspense><PublicMonitorPage /></PageSuspense>} />
 
         {/* 公开路由 - 工具 */}
         <Route path="/tools" element={<PageSuspense><ToolsPage /></PageSuspense>} />

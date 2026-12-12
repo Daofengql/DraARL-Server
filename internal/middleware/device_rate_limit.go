@@ -100,6 +100,12 @@ func newDeviceRateLimiter() *DeviceRateLimiter {
 				Window:      time.Minute,
 				Description: "同一 IP 每分钟 30 次",
 			},
+			"public-monitor-config-ip": {
+				Key:         "ip",
+				Limit:       60,
+				Window:      time.Minute,
+				Description: "同一 IP 每分钟 60 次公共监听大屏元数据查询",
+			},
 			"captcha-ip-burst": {
 				Key:         "ip",
 				Limit:       5,
@@ -437,6 +443,15 @@ func PublicClientResourceRateLimit() gin.HandlerFunc {
 			return
 		}
 		c.Next()
+	}
+}
+
+// PublicMonitorConfigRateLimit 公共实时监听大屏元数据接口 IP 限速中间件。
+func PublicMonitorConfigRateLimit() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if checkRateLimitRules(c, []string{"public-monitor-config-ip"}, map[string]string{"ip": c.ClientIP()}) {
+			c.Next()
+		}
 	}
 }
 

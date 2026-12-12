@@ -45,7 +45,8 @@ func (a *WSManagerAdapter) BroadcastToGroups(groupIDs []int, data []byte, messag
 			sourcePayload.release()
 		}
 	}()
-	seenSessions := make(map[string]struct{})
+	var seenSessions map[string]struct{}
+	dedupSessions := len(groupIDs) > 1
 	for _, groupID := range groupIDs {
 		for _, device := range a.manager.GetDevicesByGroup(groupID) {
 			if device == nil {
@@ -69,15 +70,20 @@ func (a *WSManagerAdapter) BroadcastToGroups(groupIDs []int, data []byte, messag
 				continue
 			}
 			wsFanoutCandidates.Add(1)
-			sessionKey := device.SessionID
-			if sessionKey == "" {
-				sessionKey = fmt.Sprintf("%p", device)
+			if dedupSessions {
+				sessionKey := device.SessionID
+				if sessionKey == "" {
+					sessionKey = fmt.Sprintf("%p", device)
+				}
+				if seenSessions == nil {
+					seenSessions = make(map[string]struct{})
+				}
+				if _, duplicate := seenSessions[sessionKey]; duplicate {
+					wsFanoutDeduplicated.Add(1)
+					continue
+				}
+				seenSessions[sessionKey] = struct{}{}
 			}
-			if _, duplicate := seenSessions[sessionKey]; duplicate {
-				wsFanoutDeduplicated.Add(1)
-				continue
-			}
-			seenSessions[sessionKey] = struct{}{}
 			var payload *sharedWritePayload
 			if filter.SourceGroupID > 0 {
 				if sourcePayload == nil {
@@ -96,6 +102,67 @@ func (a *WSManagerAdapter) BroadcastToGroups(groupIDs []int, data []byte, messag
 				payload = basePayload
 			}
 			if device.asyncWriteShared(messageType, payload) {
+				sent++
+				wsFanoutSent.Add(1)
+			} else {
+				dropped++
+				wsFanoutDropped.Add(1)
+			}
+		}
+	}
+	if messageType == websocket.BinaryMessage && len(data) >= protocol.DraARLv1HeaderSize && data[48] == protocol.DraARLTypeOpus16K {
+		sourceGroupID := filter.SourceGroupID
+		if sourceGroupID <= 0 && len(groupIDs) > 0 {
+			sourceGroupID = groupIDs[0]
+		}
+		monitorSent, monitorDropped := a.broadcastVoiceToMonitors(groupIDs, data, sourceGroupID)
+		sent += monitorSent
+		dropped += monitorDropped
+	}
+	return sent, dropped
+}
+
+// broadcastVoiceToMonitors 仅向订阅目标群组的匿名公共监听大屏连接扇出 Type 5 脱敏语音帧。
+// 同一次广播只构造 1 份清除了 Username/DevicePassword 的 sharedWritePayload，
+// 且按连接 ID 去重（多组互联同时在看板内时只下发 1 帧）。
+func (a *WSManagerAdapter) broadcastVoiceToMonitors(groupIDs []int, data []byte, sourceGroupID int) (sent, dropped int) {
+	if a == nil || a.manager == nil || a.manager.GetMonitorCount() == 0 || sourceGroupID <= 0 {
+		return 0, 0
+	}
+	var sanitizedPayload *sharedWritePayload
+	defer func() {
+		if sanitizedPayload != nil {
+			sanitizedPayload.release()
+		}
+	}()
+
+	var seenMonitors map[string]struct{}
+	dedupMonitors := len(groupIDs) > 1
+	for _, groupID := range groupIDs {
+		for _, mc := range a.manager.GetMonitorConnsByGroup(groupID) {
+			if mc == nil {
+				continue
+			}
+			wsFanoutCandidates.Add(1)
+			if dedupMonitors {
+				if seenMonitors == nil {
+					seenMonitors = make(map[string]struct{})
+				}
+				if _, duplicate := seenMonitors[mc.ID]; duplicate {
+					wsFanoutDeduplicated.Add(1)
+					continue
+				}
+				seenMonitors[mc.ID] = struct{}{}
+			}
+
+			if sanitizedPayload == nil {
+				sanitized, ok := protocol.SanitizeForPublicMonitor(data, sourceGroupID)
+				if !ok {
+					return sent, dropped
+				}
+				sanitizedPayload = newSharedWritePayload(sanitized)
+			}
+			if mc.asyncWriteShared(websocket.BinaryMessage, sanitizedPayload) {
 				sent++
 				wsFanoutSent.Add(1)
 			} else {
@@ -174,7 +241,8 @@ func startStatsReporter() {
 	for range ticker.C {
 		ghostCount := GlobalManager.GetOnlineCount()
 		totalConns := GlobalManager.GetTotalCount()
-		log.Printf("[WS-STATS] Ghost devices: %d, Total connections: %d", ghostCount, totalConns)
+		monitorConns := GlobalManager.GetMonitorCount()
+		log.Printf("[WS-STATS] Ghost devices: %d, Total connections: %d, Monitor connections: %d", ghostCount, totalConns, monitorConns)
 	}
 }
 

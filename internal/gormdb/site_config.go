@@ -162,7 +162,50 @@ const (
 	CategorySMTP            = "smtp"
 	CategoryRegistration    = "registration"
 	CategoryAccessDiscovery = "access_discovery"
+	CategoryPublicMonitor   = "public_monitor"
 )
+
+const (
+	PublicMonitorDefaultMaxConnections      = 100
+	PublicMonitorMinMaxConnections          = 1
+	PublicMonitorMaxMaxConnections          = 5000
+	PublicMonitorDefaultMaxConnectionsPerIP = 3
+	PublicMonitorMinMaxConnectionsPerIP     = 1
+	PublicMonitorMaxMaxConnectionsPerIP     = 20
+	PublicMonitorDefaultMaxGroupsPerBoard   = 12
+	PublicMonitorMinMaxGroupsPerBoard       = 1
+	PublicMonitorHardMaxGroupsPerBoard      = 16
+	PublicMonitorMaxBoards                  = 32
+)
+
+// PublicMonitorGroupBoard 公共实时监听大屏二次分组看板
+type PublicMonitorGroupBoard struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	GroupIDs []int  `json:"group_ids"`
+}
+
+// PublicMonitorConfig 公共实时监听大屏配置
+type PublicMonitorConfig struct {
+	Enabled             bool                      `json:"enabled"`
+	AllowedGroupIDs     []int                     `json:"allowed_group_ids"`
+	Boards              []PublicMonitorGroupBoard `json:"boards"`
+	MaxConnections      int                       `json:"max_connections"`
+	MaxConnectionsPerIP int                       `json:"max_connections_per_ip"`
+	MaxGroupsPerBoard   int                       `json:"max_groups_per_board"`
+}
+
+// DefaultPublicMonitorConfig 返回公共实时监听大屏默认配置
+func DefaultPublicMonitorConfig() *PublicMonitorConfig {
+	return &PublicMonitorConfig{
+		Enabled:             false,
+		AllowedGroupIDs:     []int{},
+		Boards:              []PublicMonitorGroupBoard{},
+		MaxConnections:      PublicMonitorDefaultMaxConnections,
+		MaxConnectionsPerIP: PublicMonitorDefaultMaxConnectionsPerIP,
+		MaxGroupsPerBoard:   PublicMonitorDefaultMaxGroupsPerBoard,
+	}
+}
 
 // ICPConfig ICP配置
 type ICPConfig struct {
@@ -728,6 +771,99 @@ func (r *SiteConfigRepository) SetSMTPConfig(config SMTPConfig) error {
 		{Key: "smtp.sender_name", Value: config.SenderName, Category: CategorySMTP, Description: "发件人昵称"},
 		{Key: "smtp.sender_email", Value: config.SenderEmail, Category: CategorySMTP, Description: "发件人邮箱"},
 		{Key: "smtp.password", Value: config.Password, Category: CategorySMTP, Description: "邮箱授权码"},
+	}
+	return r.SetBatch(configs)
+}
+
+// GetPublicMonitorConfig 获取公共实时监听大屏配置
+func (r *SiteConfigRepository) GetPublicMonitorConfig() (*PublicMonitorConfig, error) {
+	configs, err := r.GetByCategory(CategoryPublicMonitor)
+	if err != nil {
+		return nil, err
+	}
+
+	result := DefaultPublicMonitorConfig()
+	for _, config := range configs {
+		switch config.Key {
+		case "public_monitor.enabled":
+			result.Enabled = config.Value == "true"
+		case "public_monitor.allowed_group_ids":
+			if strings.TrimSpace(config.Value) != "" {
+				var ids []int
+				if err := json.Unmarshal([]byte(config.Value), &ids); err == nil && ids != nil {
+					result.AllowedGroupIDs = ids
+				}
+			}
+		case "public_monitor.boards":
+			if strings.TrimSpace(config.Value) != "" {
+				var boards []PublicMonitorGroupBoard
+				if err := json.Unmarshal([]byte(config.Value), &boards); err == nil && boards != nil {
+					for i := range boards {
+						if boards[i].GroupIDs == nil {
+							boards[i].GroupIDs = []int{}
+						}
+					}
+					result.Boards = boards
+				}
+			}
+		case "public_monitor.max_connections":
+			if val, err := strconv.Atoi(config.Value); err == nil && val > 0 {
+				result.MaxConnections = val
+			}
+		case "public_monitor.max_connections_per_ip":
+			if val, err := strconv.Atoi(config.Value); err == nil && val > 0 {
+				result.MaxConnectionsPerIP = val
+			}
+		case "public_monitor.max_groups_per_board":
+			if val, err := strconv.Atoi(config.Value); err == nil && val > 0 {
+				result.MaxGroupsPerBoard = val
+			}
+		}
+	}
+
+	return result, nil
+}
+
+// SetPublicMonitorConfig 保存公共实时监听大屏配置
+func (r *SiteConfigRepository) SetPublicMonitorConfig(config PublicMonitorConfig) error {
+	enabledStr := "false"
+	if config.Enabled {
+		enabledStr = "true"
+	}
+
+	allowedGroupIDs := config.AllowedGroupIDs
+	if allowedGroupIDs == nil {
+		allowedGroupIDs = []int{}
+	}
+	allowedJSON, err := ToJSON(allowedGroupIDs)
+	if err != nil {
+		return fmt.Errorf("序列化公共大屏白名单失败: %w", err)
+	}
+
+	boards := make([]PublicMonitorGroupBoard, len(config.Boards))
+	for i, board := range config.Boards {
+		groupIDs := board.GroupIDs
+		if groupIDs == nil {
+			groupIDs = []int{}
+		}
+		boards[i] = PublicMonitorGroupBoard{
+			ID:       board.ID,
+			Name:     board.Name,
+			GroupIDs: groupIDs,
+		}
+	}
+	boardsJSON, err := ToJSON(boards)
+	if err != nil {
+		return fmt.Errorf("序列化公共大屏分组失败: %w", err)
+	}
+
+	configs := []SiteConfig{
+		{Key: "public_monitor.enabled", Value: enabledStr, Category: CategoryPublicMonitor, Description: "是否开启公共实时监听大屏"},
+		{Key: "public_monitor.allowed_group_ids", Value: allowedJSON, Category: CategoryPublicMonitor, Description: "公共实时监听大屏允许监听的公开群组 ID 列表"},
+		{Key: "public_monitor.boards", Value: boardsJSON, Category: CategoryPublicMonitor, Description: "公共实时监听大屏二次分组看板列表"},
+		{Key: "public_monitor.max_connections", Value: strconv.Itoa(config.MaxConnections), Category: CategoryPublicMonitor, Description: "公共实时监听大屏全局最大匿名并发连接数"},
+		{Key: "public_monitor.max_connections_per_ip", Value: strconv.Itoa(config.MaxConnectionsPerIP), Category: CategoryPublicMonitor, Description: "公共实时监听大屏单 IP 最大匿名并发连接数"},
+		{Key: "public_monitor.max_groups_per_board", Value: strconv.Itoa(config.MaxGroupsPerBoard), Category: CategoryPublicMonitor, Description: "公共实时监听大屏单二次分组频道数量上限"},
 	}
 	return r.SetBatch(configs)
 }

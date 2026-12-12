@@ -4597,8 +4597,8 @@
             "bearerAuth": []
           }
         ],
-        "summary": "configHandler.UpdateConfig",
-        "x-handler": "configHandler.UpdateConfig",
+        "summary": "siteConfigHandler.UpdateConfig",
+        "x-handler": "siteConfigHandler.UpdateConfig",
         "x-required-role": "admin"
       }
     },
@@ -4629,8 +4629,8 @@
             "bearerAuth": []
           }
         ],
-        "summary": "configHandler.GetAccessDiscoveryConfig",
-        "x-handler": "configHandler.GetAccessDiscoveryConfig",
+        "summary": "siteConfigHandler.GetAccessDiscoveryConfig",
+        "x-handler": "siteConfigHandler.GetAccessDiscoveryConfig",
         "x-required-role": "admin"
       },
       "put": {
@@ -4667,8 +4667,8 @@
             "bearerAuth": []
           }
         ],
-        "summary": "configHandler.UpdateAccessDiscoveryConfig",
-        "x-handler": "configHandler.UpdateAccessDiscoveryConfig",
+        "summary": "siteConfigHandler.UpdateAccessDiscoveryConfig",
+        "x-handler": "siteConfigHandler.UpdateAccessDiscoveryConfig",
         "x-required-role": "admin"
       }
     },
@@ -4699,8 +4699,8 @@
             "bearerAuth": []
           }
         ],
-        "summary": "configHandler.GetAllConfigs",
-        "x-handler": "configHandler.GetAllConfigs",
+        "summary": "siteConfigHandler.GetAllConfigs",
+        "x-handler": "siteConfigHandler.GetAllConfigs",
         "x-required-role": "admin"
       }
     },
@@ -4731,8 +4731,8 @@
             "bearerAuth": []
           }
         ],
-        "summary": "configHandler.GetAPRSConfig",
-        "x-handler": "configHandler.GetAPRSConfig",
+        "summary": "siteConfigHandler.GetAPRSConfig",
+        "x-handler": "siteConfigHandler.GetAPRSConfig",
         "x-required-role": "admin"
       },
       "put": {
@@ -4769,8 +4769,8 @@
             "bearerAuth": []
           }
         ],
-        "summary": "configHandler.UpdateAPRSConfig",
-        "x-handler": "configHandler.UpdateAPRSConfig",
+        "summary": "siteConfigHandler.UpdateAPRSConfig",
+        "x-handler": "siteConfigHandler.UpdateAPRSConfig",
         "x-required-role": "admin"
       }
     },
@@ -4801,8 +4801,8 @@
             "bearerAuth": []
           }
         ],
-        "summary": "configHandler.GetAPRSLogs",
-        "x-handler": "configHandler.GetAPRSLogs",
+        "summary": "siteConfigHandler.GetAPRSLogs",
+        "x-handler": "siteConfigHandler.GetAPRSLogs",
         "x-required-role": "admin"
       }
     },
@@ -4843,8 +4843,8 @@
             "bearerAuth": []
           }
         ],
-        "summary": "configHandler.GetConfigsByCategory",
-        "x-handler": "configHandler.GetConfigsByCategory",
+        "summary": "siteConfigHandler.GetConfigsByCategory",
+        "x-handler": "siteConfigHandler.GetConfigsByCategory",
         "x-required-role": "admin"
       }
     },
@@ -4947,8 +4947,8 @@
             "bearerAuth": []
           }
         ],
-        "summary": "handler.NewSiteConfigHandler().DeleteFavicon",
-        "x-handler": "handler.NewSiteConfigHandler().DeleteFavicon",
+        "summary": "siteConfigHandler.DeleteFavicon",
+        "x-handler": "siteConfigHandler.DeleteFavicon",
         "x-required-role": "admin"
       }
     },
@@ -4994,8 +4994,8 @@
             "bearerAuth": []
           }
         ],
-        "summary": "configHandler.UpdateICPConfig",
-        "x-handler": "configHandler.UpdateICPConfig",
+        "summary": "siteConfigHandler.UpdateICPConfig",
+        "x-handler": "siteConfigHandler.UpdateICPConfig",
         "x-required-role": "admin"
       }
     },
@@ -5036,8 +5036,8 @@
             "bearerAuth": []
           }
         ],
-        "summary": "handler.NewSiteConfigHandler().DeleteLogo",
-        "x-handler": "handler.NewSiteConfigHandler().DeleteLogo",
+        "summary": "siteConfigHandler.DeleteLogo",
+        "x-handler": "siteConfigHandler.DeleteLogo",
         "x-required-role": "admin"
       }
     },
@@ -5062,8 +5062,78 @@
             "description": "Dependency failure or internal error"
           }
         },
-        "summary": "handler.NewSiteConfigHandler().GetPublicConfigs",
-        "x-handler": "handler.NewSiteConfigHandler().GetPublicConfigs"
+        "summary": "siteConfigHandler.GetPublicConfigs",
+        "x-handler": "siteConfigHandler.GetPublicConfigs"
+      }
+    },
+    "/api/config/public-monitor": {
+      "get": {
+        "description": "GetPublicMonitorConfig 获取公共实时监听大屏配置及可选公开群组列表（管理员）。",
+        "operationId": "get_api_config_public_monitor",
+        "responses": {
+          "2XX": {
+            "description": "Successful response; see handler-specific usage documentation"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Invalid input, authentication, permission or missing resource"
+          },
+          "5XX": {
+            "description": "Dependency failure or internal error"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "siteConfigHandler.GetPublicMonitorConfig",
+        "x-handler": "siteConfigHandler.GetPublicMonitorConfig",
+        "x-required-role": "admin"
+      },
+      "put": {
+        "description": "UpdatePublicMonitorConfig 校验并更新公共实时监听大屏配置，并立即对在线匿名连接执行裁剪或断开（管理员）。",
+        "operationId": "put_api_config_public_monitor",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Successful response; see handler-specific usage documentation"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Invalid input, authentication, permission or missing resource"
+          },
+          "5XX": {
+            "description": "Dependency failure or internal error"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "siteConfigHandler.UpdatePublicMonitorConfig",
+        "x-handler": "siteConfigHandler.UpdatePublicMonitorConfig",
+        "x-required-role": "admin"
       }
     },
     "/api/config/registration": {
@@ -5093,8 +5163,8 @@
             "bearerAuth": []
           }
         ],
-        "summary": "configHandler.GetRegistrationConfig",
-        "x-handler": "configHandler.GetRegistrationConfig",
+        "summary": "siteConfigHandler.GetRegistrationConfig",
+        "x-handler": "siteConfigHandler.GetRegistrationConfig",
         "x-required-role": "admin"
       },
       "put": {
@@ -5131,8 +5201,8 @@
             "bearerAuth": []
           }
         ],
-        "summary": "configHandler.UpdateRegistrationConfig",
-        "x-handler": "configHandler.UpdateRegistrationConfig",
+        "summary": "siteConfigHandler.UpdateRegistrationConfig",
+        "x-handler": "siteConfigHandler.UpdateRegistrationConfig",
         "x-required-role": "admin"
       }
     },
@@ -5163,8 +5233,8 @@
             "bearerAuth": []
           }
         ],
-        "summary": "configHandler.GetSMTPConfig",
-        "x-handler": "configHandler.GetSMTPConfig",
+        "summary": "siteConfigHandler.GetSMTPConfig",
+        "x-handler": "siteConfigHandler.GetSMTPConfig",
         "x-required-role": "admin"
       },
       "put": {
@@ -5201,8 +5271,8 @@
             "bearerAuth": []
           }
         ],
-        "summary": "configHandler.UpdateSMTPConfig",
-        "x-handler": "configHandler.UpdateSMTPConfig",
+        "summary": "siteConfigHandler.UpdateSMTPConfig",
+        "x-handler": "siteConfigHandler.UpdateSMTPConfig",
         "x-required-role": "admin"
       }
     },
@@ -5233,8 +5303,8 @@
             "bearerAuth": []
           }
         ],
-        "summary": "configHandler.GetSystemInfoConfig",
-        "x-handler": "configHandler.GetSystemInfoConfig",
+        "summary": "siteConfigHandler.GetSystemInfoConfig",
+        "x-handler": "siteConfigHandler.GetSystemInfoConfig",
         "x-required-role": "admin"
       },
       "put": {
@@ -5271,8 +5341,8 @@
             "bearerAuth": []
           }
         ],
-        "summary": "configHandler.UpdateSystemInfoConfig",
-        "x-handler": "configHandler.UpdateSystemInfoConfig",
+        "summary": "siteConfigHandler.UpdateSystemInfoConfig",
+        "x-handler": "siteConfigHandler.UpdateSystemInfoConfig",
         "x-required-role": "admin"
       }
     },
@@ -9267,6 +9337,32 @@
         "x-handler": "handler.DownloadFirmwareProxy"
       }
     },
+    "/api/public/monitor/config": {
+      "get": {
+        "description": "GetPublicMonitorView 公开获取公共实时监听大屏看板元数据（免登录、零敏感字段）。",
+        "operationId": "get_api_public_monitor_config",
+        "responses": {
+          "2XX": {
+            "description": "Successful response; see handler-specific usage documentation"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Invalid input, authentication, permission or missing resource"
+          },
+          "5XX": {
+            "description": "Dependency failure or internal error"
+          }
+        },
+        "summary": "siteConfigHandler.GetPublicMonitorView",
+        "x-handler": "siteConfigHandler.GetPublicMonitorView"
+      }
+    },
     "/api/public/relays": {
       "get": {
         "description": "PublicSearchRelays 公开搜索中继台（无需登录）\nGET /api/public/relays?location=广东省",
@@ -11340,6 +11436,31 @@
     "/ws": {
       "get": {
         "operationId": "get_ws",
+        "responses": {
+          "2XX": {
+            "description": "Successful response; see handler-specific usage documentation"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Invalid input, authentication, permission or missing resource"
+          },
+          "5XX": {
+            "description": "Dependency failure or internal error"
+          }
+        },
+        "summary": "",
+        "x-handler": ""
+      }
+    },
+    "/ws/monitor": {
+      "get": {
+        "operationId": "get_ws_monitor",
         "responses": {
           "2XX": {
             "description": "Successful response; see handler-specific usage documentation"

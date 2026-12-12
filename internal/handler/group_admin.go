@@ -5,6 +5,7 @@ import (
 	gormdb "draarl/internal/gormdb"
 	oplog "draarl/internal/log"
 	"draarl/internal/models"
+	"draarl/internal/publicmonitor"
 	"draarl/internal/routesync"
 	"draarl/internal/udphub"
 	"draarl/pkg/cache"
@@ -94,6 +95,7 @@ func CreateGroup(c *gin.Context) {
 		_ = groupCache.InvalidateGroupList(c.Request.Context())
 	}
 	udphub.RefreshGroupCache()
+	publicmonitor.InvalidateCache()
 
 	// 记录审计日志
 	groupTypeStr := "公开群组"
@@ -236,6 +238,10 @@ func UpdateGroup(c *gin.Context) {
 	udphub.RefreshGroupCache()
 	routesync.RefreshTopology()
 	reconcileGhostSessionsForGroup(id)
+	reconcilePublicMonitorConnections(c.Request.Context())
+	if req.Name != "" {
+		notifyPublicMonitorConfigChanged()
+	}
 	if previousStatus == 1 && group.Status != 1 {
 		if !cancelBroadcastGroupsAfterMutation(c, []int{id}, "group_unavailable") {
 			return
@@ -343,6 +349,7 @@ func DeleteGroup(c *gin.Context) {
 		}
 		group.Status = 0
 		udphub.RefreshGroupCache()
+		publicmonitor.InvalidateCache()
 		routesync.RefreshTopology()
 	}
 	if !cancelBroadcastGroupsAfterMutation(c, []int{id}, "group_unavailable") {
@@ -390,6 +397,7 @@ func DeleteGroup(c *gin.Context) {
 	udphub.RefreshGroupCache()
 	udphub.RefreshGroupLinkCache()
 	reconcileGhostSessionsForGroup(id)
+	reconcilePublicMonitorConnections(c.Request.Context())
 	for _, device := range movedDevices {
 		routesync.PublishDevice(device.ID)
 	}

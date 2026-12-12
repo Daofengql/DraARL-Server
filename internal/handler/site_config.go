@@ -146,6 +146,7 @@ func (h *SiteConfigHandler) GetPublicConfigs(c *gin.Context) {
 	var icpConfig *gormdb.ICPConfig
 	var systemConfig *gormdb.SystemInfoConfig
 	var registrationConfig *gormdb.RegistrationConfig
+	var monitorConfig *gormdb.PublicMonitorConfig
 	var err error
 
 	// 获取公开配置：ICP、SystemInfo（使用缓存）
@@ -169,7 +170,17 @@ func (h *SiteConfigHandler) GetPublicConfigs(c *gin.Context) {
 		return
 	}
 
-	registrationConfig, err = h.repo.WithContext(c.Request.Context()).GetRegistrationConfig()
+	if configCache != nil {
+		registrationConfig, err = configCache.GetRegistrationConfig(ctx)
+	} else {
+		registrationConfig, err = h.repo.WithContext(c.Request.Context()).GetRegistrationConfig()
+	}
+	if err != nil {
+		writeErrorResponse(c, http.StatusInternalServerError, gin.H{"code": 500, "message": "获取配置失败"})
+		return
+	}
+
+	monitorConfig, err = h.loadPublicMonitorConfig(ctx)
 	if err != nil {
 		writeErrorResponse(c, http.StatusInternalServerError, gin.H{"code": 500, "message": "获取配置失败"})
 		return
@@ -185,11 +196,12 @@ func (h *SiteConfigHandler) GetPublicConfigs(c *gin.Context) {
 		Code:    200,
 		Message: "获取成功",
 		Data: gin.H{
-			"icp":          icpConfig,
-			"systemInfo":   resolveSystemInfoURLs(systemConfig),
-			"registration": registrationConfig,
-			"sso_enabled":  config.Get().Keycloak.Enabled,
-			"sso_name":     ssoName,
+			"icp":             icpConfig,
+			"systemInfo":      resolveSystemInfoURLs(systemConfig),
+			"registration":    registrationConfig,
+			"sso_enabled":     config.Get().Keycloak.Enabled,
+			"sso_name":        ssoName,
+			"monitor_enabled": monitorConfig != nil && monitorConfig.Enabled,
 		},
 	})
 }
@@ -223,6 +235,10 @@ func (h *SiteConfigHandler) UpdateConfig(c *gin.Context) {
 		writeErrorResponse(c, http.StatusBadRequest, gin.H{"code": http.StatusBadRequest, "message": "自动播报运行状态必须通过专用管理接口修改"})
 		return
 	}
+	if isReservedPublicMonitorKey(strings.TrimSpace(req.Key)) {
+		writeErrorResponse(c, http.StatusBadRequest, gin.H{"code": http.StatusBadRequest, "message": "公共实时监听大屏配置必须通过专用管理接口修改"})
+		return
+	}
 
 	if err := h.repo.WithContext(c.Request.Context()).Set(req.Key, req.Value, req.Category, ""); err != nil {
 		writeErrorResponse(c, http.StatusInternalServerError, gin.H{"code": 500, "message": "更新配置失败"})
@@ -234,6 +250,9 @@ func (h *SiteConfigHandler) UpdateConfig(c *gin.Context) {
 		_ = configCache.InvalidateConfig(c.Request.Context(), req.Key)
 		if req.Category != "" {
 			_ = configCache.InvalidateCategory(c.Request.Context(), req.Category)
+		}
+		if req.Category == gormdb.CategoryRegistration || req.Key == "registration.require_email_verification" {
+			_ = configCache.InvalidateRegistrationConfig(c.Request.Context())
 		}
 	}
 
@@ -565,7 +584,15 @@ func (h *SiteConfigHandler) GetRegistrationConfig(c *gin.Context) {
 
 	_ = user // 路由已通过 RequireAdmin 中间件验证权限
 
-	config, err := h.repo.WithContext(c.Request.Context()).GetRegistrationConfig()
+	ctx := c.Request.Context()
+	configCache := cache.GetConfigCache()
+	var config *gormdb.RegistrationConfig
+	var err error
+	if configCache != nil {
+		config, err = configCache.GetRegistrationConfig(ctx)
+	} else {
+		config, err = h.repo.WithContext(ctx).GetRegistrationConfig()
+	}
 	if err != nil {
 		writeErrorResponse(c, http.StatusInternalServerError, gin.H{"code": 500, "message": "获取注册配置失败"})
 		return
@@ -604,6 +631,7 @@ func (h *SiteConfigHandler) UpdateRegistrationConfig(c *gin.Context) {
 	}
 
 	if configCache := cache.GetConfigCache(); configCache != nil {
+		_ = configCache.InvalidateRegistrationConfig(c.Request.Context())
 		_ = configCache.InvalidateCategory(c.Request.Context(), gormdb.CategoryRegistration)
 		_ = configCache.InvalidateConfig(c.Request.Context(), "registration.require_email_verification")
 	}

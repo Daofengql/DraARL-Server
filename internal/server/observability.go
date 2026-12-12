@@ -18,6 +18,7 @@ import (
 	"draarl/internal/observability"
 	"draarl/internal/udphub"
 	"draarl/pkg/cache"
+	ws "draarl/pkg/websocket"
 
 	"github.com/gin-gonic/gin"
 	"github.com/redis/go-redis/v9"
@@ -113,6 +114,8 @@ func prometheusMetrics(c *gin.Context) {
 	metric("draarl_online_events_synced_total", "Persisted online state events.", "counter", udphub.GetOnlineEventMetrics()["synced"])
 	metric("draarl_online_events_dropped_total", "Online events left to periodic reconciliation.", "counter", udphub.GetOnlineEventMetrics()["dropped"])
 	metric("draarl_websocket_connections", "Active WebSocket sessions.", "gauge", udphub.GetWebSocketOnlineCount())
+	metric("draarl_public_monitor_connections", "Active anonymous public monitor WebSocket sessions.", "gauge", ws.GlobalManager.GetMonitorCount())
+	metric("draarl_public_monitor_uplink_rejected_total", "Rejected anonymous public monitor uplink frames or commands.", "counter", ws.GetMonitorUplinkRejectedCount())
 	cacheMetrics := cache.GetMetrics().Snapshot()
 	metric("draarl_cache_hits_total", "Local cache hits.", "counter", cacheMetrics.L1Hits)
 	metric("draarl_cache_misses_total", "Local cache misses.", "counter", cacheMetrics.L1Misses)

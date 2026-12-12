@@ -166,6 +166,7 @@ func CreateVirtualGroup(c *gin.Context) {
 	udphub.RefreshGroupCache()
 	udphub.RefreshGroupLinkCache()
 	routesync.RefreshTopology()
+	notifyPublicMonitorConfigChanged()
 	if !waitForBroadcastTopologyMutation(c, mutation) {
 		return
 	}
@@ -461,6 +462,7 @@ func UpdateVirtualGroup(c *gin.Context) {
 	udphub.RefreshGroupCache()
 	udphub.RefreshGroupLinkCache()
 	routesync.RefreshTopology()
+	notifyPublicMonitorConfigChanged()
 	if !waitForBroadcastTopologyMutation(c, mutation) {
 		return
 	}
@@ -549,6 +551,7 @@ func DeleteVirtualGroup(c *gin.Context) {
 	udphub.RefreshGroupCache()
 	udphub.RefreshGroupLinkCache()
 	routesync.RefreshTopology()
+	notifyPublicMonitorConfigChanged()
 	if !waitForBroadcastTopologyMutation(c, mutation) {
 		return
 	}
@@ -572,6 +575,7 @@ func DeleteVirtualGroup(c *gin.Context) {
 	udphub.RefreshGroupCache()
 	udphub.RefreshGroupLinkCache()
 	routesync.RefreshTopology()
+	notifyPublicMonitorConfigChanged()
 
 	// 记录审计日志
 	oplog.AddLog(
@@ -766,6 +770,7 @@ func AddGroupLinkTarget(c *gin.Context) {
 	}
 	udphub.RefreshGroupLinkCache()
 	routesync.RefreshTopology()
+	notifyPublicMonitorConfigChanged()
 	if !waitForBroadcastTopologyMutation(c, mutation) {
 		return
 	}
@@ -870,6 +875,7 @@ func RemoveGroupLinkTarget(c *gin.Context) {
 	}
 	udphub.RefreshGroupLinkCache()
 	routesync.RefreshTopology()
+	notifyPublicMonitorConfigChanged()
 	if !waitForBroadcastTopologyMutation(c, mutation) {
 		return
 	}
@@ -935,6 +941,7 @@ func UpdateVirtualGroupBroadcastPolicy(c *gin.Context) {
 	}
 	udphub.RefreshGroupLinkCache()
 	routesync.RefreshTopology()
+	notifyPublicMonitorConfigChanged()
 	if !waitForBroadcastTopologyMutation(c, mutation) {
 		return
 	}

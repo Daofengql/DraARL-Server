@@ -47,6 +47,9 @@ func TestFrontendTitleSuffix(t *testing.T) {
 	if got := frontendTitleSuffix("/admin/settings"); got != " - 站点配置" {
 		t.Fatalf("title suffix=%q", got)
 	}
+	if got := frontendTitleSuffix("/monitor"); got != " - 实时监听大屏" {
+		t.Fatalf("monitor suffix=%q", got)
+	}
 	if got := frontendTitleSuffix("/admin/custom"); got != " - 管理后台" {
 		t.Fatalf("admin fallback suffix=%q", got)
 	}

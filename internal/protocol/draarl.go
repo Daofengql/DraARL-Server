@@ -68,6 +68,23 @@ func WithSourceGroupID(data []byte, groupID int) ([]byte, bool) {
 	return result, true
 }
 
+// SanitizeForPublicMonitor returns an isolated Type 5 (Opus16K) packet copy
+// carrying sourceGroupID in Reserved (86:90) while zeroing Username (6:38) and
+// DevicePassword (38:48) so anonymous monitor viewers only receive callsign,
+// SSID, source group ID, and audio payload.
+func SanitizeForPublicMonitor(data []byte, sourceGroupID int) ([]byte, bool) {
+	if len(data) < DraARLv1HeaderSize || data[48] != DraARLTypeOpus16K {
+		return nil, false
+	}
+	result, ok := WithSourceGroupID(data, sourceGroupID)
+	if !ok {
+		return nil, false
+	}
+	clear(result[6:38])
+	clear(result[38:48])
+	return result, true
+}
+
 // DraARLv1 设备型号常量
 const (
 	DraARLDevModelUnknown      byte = 0   // 未知/历史默认

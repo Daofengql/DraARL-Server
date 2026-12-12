@@ -150,6 +150,7 @@ type sharedWritePayload struct {
 
 type writeQueue struct {
 	mu       sync.Mutex
+	backing  []*writeRequest
 	items    []*writeRequest
 	capacity int
 	notify   chan struct{}
@@ -157,7 +158,32 @@ type writeQueue struct {
 }
 
 func newWriteQueue(capacity int) *writeQueue {
-	return &writeQueue{capacity: capacity, notify: make(chan struct{}, 1)}
+	if capacity < 1 {
+		capacity = 1
+	}
+	backing := make([]*writeRequest, capacity)
+	return &writeQueue{
+		backing:  backing,
+		items:    backing[:0],
+		capacity: capacity,
+		notify:   make(chan struct{}, 1),
+	}
+}
+
+func (q *writeQueue) rewindIfNeededLocked() {
+	if len(q.backing) < q.capacity {
+		q.backing = make([]*writeRequest, q.capacity)
+	}
+	if len(q.items) == 0 {
+		q.items = q.backing[:0]
+		return
+	}
+	if cap(q.items) > len(q.items) {
+		return
+	}
+	n := copy(q.backing, q.items)
+	clear(q.backing[n:])
+	q.items = q.backing[:n]
 }
 
 func (q *writeQueue) signal() {
@@ -177,6 +203,7 @@ func (q *writeQueue) tryPush(req *writeRequest, replaceVoice bool) (bool, *write
 		return false, nil
 	}
 	if len(q.items) < q.capacity {
+		q.rewindIfNeededLocked()
 		q.items = append(q.items, req)
 		q.mu.Unlock()
 		q.signal()
@@ -199,8 +226,7 @@ func (q *writeQueue) tryPush(req *writeRequest, replaceVoice bool) (bool, *write
 	}
 	evicted := q.items[index]
 	copy(q.items[index:], q.items[index+1:])
-	q.items[len(q.items)-1] = nil
-	q.items = append(q.items[:len(q.items)-1], req)
+	q.items[len(q.items)-1] = req
 	q.mu.Unlock()
 	q.signal()
 	return true, evicted
@@ -219,6 +245,7 @@ func (q *writeQueue) pushWait(req *writeRequest, timeout time.Duration, stop <-c
 			return false
 		}
 		if len(q.items) < q.capacity {
+			q.rewindIfNeededLocked()
 			q.items = append(q.items, req)
 			q.mu.Unlock()
 			q.signal()
@@ -247,6 +274,9 @@ func (q *writeQueue) pop() (*writeRequest, bool) {
 	req := q.items[0]
 	q.items[0] = nil
 	q.items = q.items[1:]
+	if len(q.items) == 0 && len(q.backing) >= q.capacity {
+		q.items = q.backing[:0]
+	}
 	q.mu.Unlock()
 	q.signal()
 	return req, true
@@ -692,18 +722,20 @@ func getWSDeliveryStats() map[string]int64 {
 	queued := wsWritesQueued.Load()
 	drained := wsWritesDrained.Load()
 	return map[string]int64{
-		"frames_copied":       wsFramesCopied.Load(),
-		"bytes_copied":        wsBytesCopied.Load(),
-		"writes_queued":       queued,
-		"writes_dropped":      wsWritesDropped.Load(),
-		"writes_evicted":      wsWritesEvicted.Load(),
-		"writes_stale":        wsWritesStale.Load(),
-		"writes_drained":      drained,
-		"writes_pending":      queued - drained,
-		"fanout_candidates":   wsFanoutCandidates.Load(),
-		"fanout_deduplicated": wsFanoutDeduplicated.Load(),
-		"fanout_sent":         wsFanoutSent.Load(),
-		"fanout_dropped":      wsFanoutDropped.Load(),
+		"frames_copied":           wsFramesCopied.Load(),
+		"bytes_copied":            wsBytesCopied.Load(),
+		"writes_queued":           queued,
+		"writes_dropped":          wsWritesDropped.Load(),
+		"writes_evicted":          wsWritesEvicted.Load(),
+		"writes_stale":            wsWritesStale.Load(),
+		"writes_drained":          drained,
+		"writes_pending":          queued - drained,
+		"fanout_candidates":       wsFanoutCandidates.Load(),
+		"fanout_deduplicated":     wsFanoutDeduplicated.Load(),
+		"fanout_sent":             wsFanoutSent.Load(),
+		"fanout_dropped":          wsFanoutDropped.Load(),
+		"monitor_connections":     int64(GlobalManager.GetMonitorCount()),
+		"monitor_uplink_rejected": monitorUplinkRejected.Load(),
 	}
 }
 
@@ -760,6 +792,9 @@ type WSConnectionManager struct {
 		devices map[int]map[string]*WSDevice
 	}
 
+	// 公共实时监听大屏匿名只读连接池（与已认证设备索引完全隔离）
+	monitor monitorRegistry
+
 	// 配置
 	AuthTimeout      time.Duration
 	HeartbeatTimeout time.Duration
@@ -807,6 +842,7 @@ func NewWSConnectionManager() *WSConnectionManager {
 
 	// 初始化全局群组索引
 	m.globalGroupIndex.devices = make(map[int]map[string]*WSDevice)
+	m.monitor = newMonitorRegistry()
 
 	// 初始化所有分片
 	for i := 0; i < shardCount; i++ {

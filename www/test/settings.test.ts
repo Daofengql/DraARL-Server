@@ -5,7 +5,7 @@ import { validateBrandResource } from '../src/pages/settings/brandResources.ts'
 import { normalizeSiteConfigs, serializeSystemInfo } from '../src/pages/settings/configNormalization.ts'
 import { getEventTypeLabel } from '../src/pages/settings/eventTypes.ts'
 import { buildOperatorLogParams } from '../src/pages/settings/operatorLogQuery.ts'
-import { validateCommSettings } from '../src/pages/settings/validation.ts'
+import { validateCommSettings, validatePublicMonitor } from '../src/pages/settings/validation.ts'
 import { createDefaultSiteConfigs } from '../src/pages/settings/types.ts'
 import { brandPreviewURL, selectSiteLogo } from '../src/utils/siteBranding.ts'
 
@@ -81,4 +81,63 @@ test('validates recording thresholds, zero limits and integer values', () => {
   assert.ok(validateCommSettings({ ...config, min_duration_ms: -1 }))
   assert.ok(validateCommSettings({ ...config, min_duration_ms: 0.5 }))
   assert.ok(validateCommSettings({ ...config, batch_upload_sec: 0 }))
+})
+
+test('normalizes and validates public monitor configuration rules', () => {
+  const defaults = createDefaultSiteConfigs().publicMonitor
+  assert.equal(defaults.enabled, false)
+  assert.equal(defaults.max_connections, 100)
+  assert.equal(defaults.max_connections_per_ip, 3)
+  assert.equal(defaults.max_groups_per_board, 12)
+  assert.equal(validatePublicMonitor(defaults), null)
+
+  // Enabled requires allowed groups and boards
+  assert.ok(validatePublicMonitor({ ...defaults, enabled: true }))
+  assert.ok(validatePublicMonitor({ ...defaults, enabled: true, allowed_group_ids: [999], boards: [] }))
+
+  // Valid enabled configuration
+  const valid = {
+    ...defaults,
+    enabled: true,
+    allowed_group_ids: [999, 1001],
+    boards: [{ id: 'main', name: '重点值守', group_ids: [999, 1001] }],
+  }
+  assert.equal(validatePublicMonitor(valid), null)
+
+  // Rejects board group not in whitelist
+  assert.ok(validatePublicMonitor({
+    ...valid,
+    boards: [{ id: 'main', name: '重点值守', group_ids: [999, 2002] }],
+  }))
+
+  // Rejects board exceeding max_groups_per_board
+  assert.ok(validatePublicMonitor({
+    ...valid,
+    max_groups_per_board: 1,
+  }))
+
+  // Rejects out-of-range concurrency limits
+  assert.ok(validatePublicMonitor({ ...valid, max_connections: 5001 }))
+  assert.ok(validatePublicMonitor({ ...valid, max_connections_per_ip: 21 }))
+  assert.ok(validatePublicMonitor({ ...valid, max_groups_per_board: 17 }))
+
+  // Normalization deduplicates and falls back cleanly
+  const normalized = normalizeSiteConfigs({
+    publicMonitor: {
+      code: 200,
+      data: {
+        config: {
+          enabled: true,
+          allowed_group_ids: [999, 999, 1001],
+          boards: [{ id: 'b1', name: '主屏', group_ids: [999, 999] }],
+          max_connections: 200,
+          max_connections_per_ip: 4,
+          max_groups_per_board: 8,
+        },
+        available_groups: [],
+      },
+    },
+  })
+  assert.deepEqual(normalized.publicMonitor.allowed_group_ids, [999, 1001])
+  assert.deepEqual(normalized.publicMonitor.boards[0].group_ids, [999])
 })

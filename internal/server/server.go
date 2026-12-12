@@ -129,9 +129,10 @@ func (s *Server) setupRoutes() {
 		api.GET("/platform/totalstats", handler.GetTotalStats)
 
 		// 站点配置（公开配置，无需认证）
-		api.GET("/config/public", handler.NewSiteConfigHandler().GetPublicConfigs)
+		api.GET("/config/public", siteConfigHandler.GetPublicConfigs)
 
 		// 公开接口（无需认证）
+		api.GET("/public/monitor/config", middleware.PublicMonitorConfigRateLimit(), siteConfigHandler.GetPublicMonitorView)
 		api.GET("/public/relays", middleware.PublicRelaySearchRateLimit(), handler.PublicSearchRelays)
 		api.GET("/public/firmware/latest", handler.GetLatestFirmware)
 		api.GET("/public/firmware/:id/download", middleware.PublicClientResourceRateLimit(), handler.DownloadFirmwareProxy)
@@ -237,9 +238,9 @@ func (s *Server) setupRoutes() {
 
 				// Logo和Favicon管理（管理员专用）
 				admin.POST("/upload/logo", handler.UploadLogo)
-				admin.DELETE("/config/logo", handler.NewSiteConfigHandler().DeleteLogo)
+				admin.DELETE("/config/logo", siteConfigHandler.DeleteLogo)
 				admin.POST("/upload/favicon", handler.UploadFavicon)
-				admin.DELETE("/config/favicon", handler.NewSiteConfigHandler().DeleteFavicon)
+				admin.DELETE("/config/favicon", siteConfigHandler.DeleteFavicon)
 
 				// 通联日志管理（管理员可操作所有记录）
 				admin.GET("/admin/logbooks", handler.AdminGetLogbooks)
@@ -395,25 +396,27 @@ func (s *Server) setupRoutes() {
 			admin.POST("/broadcast/emergency-stop", handler.EmergencyStopBroadcasts)
 
 			// 站点配置管理（读取需要登录，修改需要管理员权限）
-			configHandler := handler.NewSiteConfigHandler()
 			// 【S3 安全修复】站点配置含密钥（SMTP 授权码等），分类读取收敛为管理员 + 脱敏
-			admin.GET("/config/category/:category", configHandler.GetConfigsByCategory)
+			admin.GET("/config/category/:category", siteConfigHandler.GetConfigsByCategory)
 			// 修改路由（需要管理员权限）
-			admin.PUT("/config", configHandler.UpdateConfig)
-			admin.PUT("/config/icp", configHandler.UpdateICPConfig)
-			admin.PUT("/config/system", configHandler.UpdateSystemInfoConfig)
-			admin.PUT("/config/aprs", configHandler.UpdateAPRSConfig)
-			admin.GET("/config/access-discovery", configHandler.GetAccessDiscoveryConfig)
-			admin.PUT("/config/access-discovery", configHandler.UpdateAccessDiscoveryConfig)
-			admin.GET("/config/registration", configHandler.GetRegistrationConfig)
-			admin.PUT("/config/registration", configHandler.UpdateRegistrationConfig)
-			admin.GET("/config/all", configHandler.GetAllConfigs)
-			admin.GET("/config/system", configHandler.GetSystemInfoConfig)
-			admin.GET("/config/aprs", configHandler.GetAPRSConfig)
-			admin.GET("/config/aprs/logs", configHandler.GetAPRSLogs)
+			admin.PUT("/config", siteConfigHandler.UpdateConfig)
+			admin.PUT("/config/icp", siteConfigHandler.UpdateICPConfig)
+			admin.PUT("/config/system", siteConfigHandler.UpdateSystemInfoConfig)
+			admin.PUT("/config/aprs", siteConfigHandler.UpdateAPRSConfig)
+			admin.GET("/config/access-discovery", siteConfigHandler.GetAccessDiscoveryConfig)
+			admin.PUT("/config/access-discovery", siteConfigHandler.UpdateAccessDiscoveryConfig)
+			admin.GET("/config/registration", siteConfigHandler.GetRegistrationConfig)
+			admin.PUT("/config/registration", siteConfigHandler.UpdateRegistrationConfig)
+			admin.GET("/config/all", siteConfigHandler.GetAllConfigs)
+			admin.GET("/config/system", siteConfigHandler.GetSystemInfoConfig)
+			admin.GET("/config/aprs", siteConfigHandler.GetAPRSConfig)
+			admin.GET("/config/aprs/logs", siteConfigHandler.GetAPRSLogs)
 			// SMTP 配置（需要管理员权限）
-			admin.GET("/config/smtp", configHandler.GetSMTPConfig)
-			admin.PUT("/config/smtp", configHandler.UpdateSMTPConfig)
+			admin.GET("/config/smtp", siteConfigHandler.GetSMTPConfig)
+			admin.PUT("/config/smtp", siteConfigHandler.UpdateSMTPConfig)
+			// 公共实时监听大屏配置（需要管理员权限）
+			admin.GET("/config/public-monitor", siteConfigHandler.GetPublicMonitorConfig)
+			admin.PUT("/config/public-monitor", siteConfigHandler.UpdatePublicMonitorConfig)
 
 			// 资源管理（需要管理员权限）
 			assetHandler := handler.NewAssetHandler()
@@ -462,6 +465,9 @@ func (s *Server) setupRoutes() {
 	// WebSocket 路由（无需认证）
 	s.engine.GET("/ws", func(c *gin.Context) {
 		ws.HandleWebSocket(c.Writer, c.Request)
+	})
+	s.engine.GET("/ws/monitor", func(c *gin.Context) {
+		ws.HandleMonitorWebSocket(c.Writer, c.Request, c.ClientIP())
 	})
 }
 

@@ -52,6 +52,32 @@ export interface SMTPConfig {
   password: string
 }
 
+export interface PublicMonitorGroupOption {
+  id: number
+  name: string
+}
+
+export interface PublicMonitorGroupBoard {
+  id: string
+  name: string
+  group_ids: number[]
+}
+
+export interface PublicMonitorConfig {
+  enabled: boolean
+  allowed_group_ids: number[]
+  boards: PublicMonitorGroupBoard[]
+  max_connections: number
+  max_connections_per_ip: number
+  max_groups_per_board: number
+}
+
+export interface PublicMonitorAdminResponse {
+  config: PublicMonitorConfig
+  available_groups: PublicMonitorGroupOption[]
+  pruned_group_ids?: number[]
+}
+
 export interface SiteConfigs {
   systemInfo: SystemInfoConfig
   accessDiscovery: AccessDiscoveryConfig
@@ -59,6 +85,7 @@ export interface SiteConfigs {
   commSettings: CommSettingsConfig
   registration: RegistrationConfig
   smtp: SMTPConfig
+  publicMonitor: PublicMonitorConfig
 }
 
 export type SiteMessage = { type: 'success' | 'error'; text: string }
@@ -114,6 +141,14 @@ export const DEFAULT_SITE_CONFIGS: SiteConfigs = {
     sender_name: '',
     sender_email: '',
     password: '',
+  },
+  publicMonitor: {
+    enabled: false,
+    allowed_group_ids: [],
+    boards: [],
+    max_connections: 100,
+    max_connections_per_ip: 3,
+    max_groups_per_board: 12,
   },
 }
 

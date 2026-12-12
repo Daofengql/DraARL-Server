@@ -4,6 +4,7 @@ import { AccessDiscoveryTab } from './AccessDiscoveryTab'
 import { AprsTab } from './AprsTab'
 import { CommSettingsTab } from './CommSettingsTab'
 import { OperatorLogsTab } from './OperatorLogsTab'
+import { PublicMonitorTab } from './PublicMonitorTab'
 import { RegistrationTab } from './RegistrationTab'
 import { SmtpTab } from './SmtpTab'
 import { SystemInfoTab } from './SystemInfoTab'
@@ -36,6 +37,7 @@ export function SiteConfigPage() {
           <Tab label="通信设置" />
           <Tab label="SMTP配置" />
           <Tab label="注册设置" />
+          <Tab label="公共大屏" />
           <Tab label="操作日志" />
         </Tabs>
 
@@ -83,6 +85,15 @@ export function SiteConfigPage() {
           setConfig={siteConfig.setRegistration}
           loading={siteConfig.loading}
           onSave={siteConfig.handleSaveRegistration}
+        />
+        <PublicMonitorTab
+          value={tabValue}
+          config={siteConfig.publicMonitor}
+          setConfig={siteConfig.setPublicMonitor}
+          availableGroups={siteConfig.availableMonitorGroups}
+          prunedGroupIds={siteConfig.prunedMonitorGroupIds}
+          loading={siteConfig.loading}
+          onSave={siteConfig.handleSavePublicMonitor}
         />
         <OperatorLogsTab value={tabValue} />
       </Paper>

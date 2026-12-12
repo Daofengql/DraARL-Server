@@ -1,4 +1,4 @@
-import type { APRSConfig, AccessDiscoveryConfig, CommSettingsConfig } from './types'
+import type { APRSConfig, AccessDiscoveryConfig, CommSettingsConfig, PublicMonitorConfig } from './types'
 
 export function validateCommSettings(config: CommSettingsConfig): string | null {
   if (!Number.isInteger(config.retention_days) || config.retention_days < 1 || config.retention_days > 365) return '数据保留天数必须在 1-365 之间'
@@ -18,5 +18,65 @@ export function validateAPRS(config: APRSConfig): string | null {
 export function validateAccessDiscovery(config: AccessDiscoveryConfig): string | null {
   if (!/^[a-z0-9](?:[a-z0-9_-]{0,62}[a-z0-9])?$/.test(config.node_id.trim().toLowerCase())) return '节点 ID 应为 1-64 位字母、数字、横线或下划线，首尾为字母或数字'
   if (!Number.isInteger(config.udp_port) || config.udp_port < 1 || config.udp_port > 65535) return '节点 UDP 端口必须在 1-65535 之间'
+  return null
+}
+
+export function validatePublicMonitor(config: PublicMonitorConfig): string | null {
+  if (!Number.isInteger(config.max_connections) || config.max_connections < 1 || config.max_connections > 5000) {
+    return '全局最大匿名监听连接数必须在 1-5000 之间'
+  }
+  if (!Number.isInteger(config.max_connections_per_ip) || config.max_connections_per_ip < 1 || config.max_connections_per_ip > 20) {
+    return '单 IP 最大匿名监听连接数必须在 1-20 之间'
+  }
+  if (!Number.isInteger(config.max_groups_per_board) || config.max_groups_per_board < 1 || config.max_groups_per_board > 16) {
+    return '单个二次分组频道数上限必须在 1-16 之间'
+  }
+  if (config.boards.length > 32) {
+    return '二次分组数量不能超过 32 个'
+  }
+
+  const allowedSet = new Set(config.allowed_group_ids)
+  const seenBoardIds = new Set<string>()
+  for (let i = 0; i < config.boards.length; i++) {
+    const board = config.boards[i]
+    const name = board.name.trim()
+    if (!name) {
+      return `第 ${i + 1} 个二次分组名称不能为空`
+    }
+    if (Array.from(name).length > 64) {
+      return `二次分组「${name}」名称不能超过 64 个字符`
+    }
+    const id = board.id.trim()
+    if (id) {
+      if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(id)) {
+        return `二次分组 ID "${id}" 格式无效`
+      }
+      if (seenBoardIds.has(id)) {
+        return `二次分组 ID "${id}" 重复`
+      }
+      seenBoardIds.add(id)
+    }
+    if (board.group_ids.length === 0) {
+      return `二次分组「${name}」至少需要包含 1 个群组`
+    }
+    if (board.group_ids.length > config.max_groups_per_board) {
+      return `二次分组「${name}」已选 ${board.group_ids.length} 个频道，超过上限 ${config.max_groups_per_board}`
+    }
+    for (const groupId of board.group_ids) {
+      if (!allowedSet.has(groupId)) {
+        return `二次分组「${name}」包含未在白名单中的群组 #${groupId}`
+      }
+    }
+  }
+
+  if (config.enabled) {
+    if (config.allowed_group_ids.length === 0) {
+      return '开启公共实时监听大屏前请至少选择一个公开群组'
+    }
+    if (config.boards.length === 0) {
+      return '开启公共实时监听大屏前请至少创建一个二次分组看板'
+    }
+  }
+
   return null
 }

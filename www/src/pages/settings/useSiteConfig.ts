@@ -1,16 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
+  getPublicMonitorAdminConfig,
   getSiteConfigs,
   saveAccessDiscovery,
   saveAPRS,
   saveCommSettings,
+  savePublicMonitor,
   saveRegistration,
   saveSMTP,
   saveSystemInfo,
 } from './api'
 import { createDefaultSiteConfigs } from './types'
-import type { SiteMessage } from './types'
-import { validateAccessDiscovery, validateAPRS, validateCommSettings } from './validation'
+import type { PublicMonitorGroupOption, SiteMessage } from './types'
+import { validateAccessDiscovery, validateAPRS, validateCommSettings, validatePublicMonitor } from './validation'
+import { getErrorMessage } from '../../utils/errorMessage'
 
 export function useSiteConfig() {
   const defaults = createDefaultSiteConfigs()
@@ -20,6 +23,9 @@ export function useSiteConfig() {
   const [commSettings, setCommSettings] = useState(defaults.commSettings)
   const [registration, setRegistration] = useState(defaults.registration)
   const [smtp, setSMTP] = useState(defaults.smtp)
+  const [publicMonitor, setPublicMonitor] = useState(defaults.publicMonitor)
+  const [availableMonitorGroups, setAvailableMonitorGroups] = useState<PublicMonitorGroupOption[]>([])
+  const [prunedMonitorGroupIds, setPrunedMonitorGroupIds] = useState<number[]>([])
   const [message, setMessage] = useState<SiteMessage | null>(null)
   const [loading, setLoading] = useState(false)
   const messageTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -36,13 +42,19 @@ export function useSiteConfig() {
 
   const loadConfigs = useCallback(async () => {
     try {
-      const configs = await getSiteConfigs()
+      const [configs, monitorAdmin] = await Promise.all([
+        getSiteConfigs(),
+        getPublicMonitorAdminConfig(),
+      ])
       setSystemInfo(configs.systemInfo)
       setAccessDiscovery(configs.accessDiscovery)
       setAPRS(configs.aprs)
       setCommSettings(configs.commSettings)
       setRegistration(configs.registration)
       setSMTP(configs.smtp)
+      setPublicMonitor(monitorAdmin.config)
+      setAvailableMonitorGroups(monitorAdmin.available_groups)
+      setPrunedMonitorGroupIds(monitorAdmin.pruned_group_ids ?? [])
     } catch (error) {
       console.error('Failed to load configs:', error)
       showMessage('error', '加载配置失败')
@@ -64,8 +76,8 @@ export function useSiteConfig() {
       await action()
       showMessage('success', successText)
       onSuccess?.()
-    } catch {
-      showMessage('error', errorText)
+    } catch (error) {
+      showMessage('error', getErrorMessage(error, errorText))
     } finally {
       setLoading(false)
     }
@@ -106,6 +118,24 @@ export function useSiteConfig() {
   )
   const handleSaveSMTP = () => runSave(() => saveSMTP(smtp), 'SMTP配置保存成功', '保存SMTP配置失败')
 
+  const handleSavePublicMonitor = async () => {
+    const error = validatePublicMonitor(publicMonitor)
+    if (error) return showMessage('error', error)
+    await runSave(
+      async () => {
+        const saved = await savePublicMonitor(publicMonitor)
+        if (saved) {
+          setPublicMonitor(saved.config)
+          setAvailableMonitorGroups(saved.available_groups)
+          setPrunedMonitorGroupIds(saved.pruned_group_ids ?? [])
+        }
+      },
+      '公共大屏配置保存成功',
+      '保存公共大屏配置失败',
+      () => window.dispatchEvent(new CustomEvent('config-updated')),
+    )
+  }
+
   return {
     systemInfo, setSystemInfo,
     accessDiscovery, setAccessDiscovery,
@@ -113,9 +143,11 @@ export function useSiteConfig() {
     commSettings, setCommSettings,
     registration, setRegistration,
     smtp, setSMTP,
+    publicMonitor, setPublicMonitor, availableMonitorGroups, prunedMonitorGroupIds,
     message, setMessage, showMessage,
     loading, loadConfigs,
     handleSaveSystemInfo, handleSaveAccessDiscovery, handleSaveAPRS,
     handleSaveCommSettings, handleSaveRegistration, handleSaveSMTP,
+    handleSavePublicMonitor,
   }
 }

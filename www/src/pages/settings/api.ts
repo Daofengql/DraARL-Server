@@ -1,7 +1,7 @@
 import { apiClient } from '../../services/api'
 import { logService } from '../../services'
 import type { OperatorLog } from '../../types'
-import { normalizeSiteConfigs, serializeSystemInfo } from './configNormalization'
+import { normalizePublicMonitorConfig, normalizeSiteConfigs, serializeSystemInfo } from './configNormalization'
 import { buildOperatorLogParams } from './operatorLogQuery'
 import type { OperatorLogQuery } from './operatorLogQuery'
 import type {
@@ -11,6 +11,8 @@ import type {
   BackendResponse,
   CommSettingsConfig,
   ConfigEntry,
+  PublicMonitorAdminResponse,
+  PublicMonitorConfig,
   RegistrationConfig,
   SiteConfigs,
   SMTPConfig,
@@ -57,6 +59,29 @@ export function saveRegistration(config: RegistrationConfig) {
 
 export function saveSMTP(config: SMTPConfig) {
   return apiClient.put('/api/config/smtp', config)
+}
+
+export async function getPublicMonitorAdminConfig(): Promise<PublicMonitorAdminResponse> {
+  const response = await apiClient.get<BackendResponse<PublicMonitorAdminResponse>>('/api/config/public-monitor')
+  return {
+    config: normalizePublicMonitorConfig(response.code === 200 ? response.data?.config : undefined),
+    available_groups: response.code === 200 && Array.isArray(response.data?.available_groups)
+      ? response.data.available_groups
+      : [],
+    pruned_group_ids: response.code === 200 && Array.isArray(response.data?.pruned_group_ids)
+      ? response.data.pruned_group_ids.filter((id): id is number => Number.isInteger(id) && id > 0)
+      : [],
+  }
+}
+
+export async function savePublicMonitor(config: PublicMonitorConfig): Promise<PublicMonitorAdminResponse | undefined> {
+  const response = await apiClient.put<BackendResponse<PublicMonitorAdminResponse>>('/api/config/public-monitor', config)
+  if (response.code !== 200 || !response.data) return undefined
+  return {
+    config: normalizePublicMonitorConfig(response.data.config),
+    available_groups: Array.isArray(response.data.available_groups) ? response.data.available_groups : [],
+    pruned_group_ids: Array.isArray(response.data.pruned_group_ids) ? response.data.pruned_group_ids : [],
+  }
 }
 
 export async function getAPRSLogs(): Promise<APRSLogEntry[]> {

@@ -17,6 +17,7 @@ export interface PublicConfig {
   }
   sso_enabled: boolean
   sso_name: string
+  monitor_enabled?: boolean
 }
 
 const DEFAULT_CONFIG: PublicConfig = {
@@ -34,6 +35,7 @@ const DEFAULT_CONFIG: PublicConfig = {
   },
   sso_enabled: false,
   sso_name: 'SSO',
+  monitor_enabled: false,
 }
 
 interface ConfigContextValue {

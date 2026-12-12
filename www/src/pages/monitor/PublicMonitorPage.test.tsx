@@ -32,7 +32,7 @@ vi.mock('../../hooks/usePageTitle', () => ({
   usePageTitle: () => {},
 }))
 
-function buildVoicePacket(callsign: string, ssid: number, sourceGroupId: number): ArrayBuffer {
+function buildVoicePacket(callsign: string, ssid: number, sourceGroupId: number, devModel = 1): ArrayBuffer {
   const payload = [0x80, 0x01, 0x02]
   const totalLen = 90 + payload.length
   const buf = new ArrayBuffer(totalLen)
@@ -41,7 +41,7 @@ function buildVoicePacket(callsign: string, ssid: number, sourceGroupId: number)
   bytes.set(new TextEncoder().encode('DraA'), 0)
   view.setUint16(4, totalLen, false)
   bytes[48] = PacketType.OPUS_16K
-  bytes[49] = 1
+  bytes[49] = devModel
   bytes[50] = ssid
   bytes.set(new TextEncoder().encode(callsign).slice(0, 32), 54)
   view.setUint32(86, sourceGroupId, false)
@@ -250,5 +250,124 @@ describe('PublicMonitorPage', () => {
     expect(await screen.findByText('#999 · 全网互联（已更名）')).toBeInTheDocument()
     // Must stay on the same single live WebSocket without dropping audio!
     expect(PageMockWebSocket.instances).toHaveLength(1)
+  })
+
+  it('auto-unlocks audio on mount when browser permits AudioContext playback without user click', async () => {
+    class RunningAudioContextMock {
+      state = 'running'
+      sampleRate = 16000
+      destination = {}
+      createGain = () => ({ gain: { value: 1 }, connect() {}, disconnect() {} })
+      createDynamicsCompressor = () => ({ connect() {}, disconnect() {} })
+      addEventListener() {}
+      removeEventListener() {}
+      close = vi.fn(async () => {})
+    }
+    vi.stubGlobal('AudioContext', RunningAudioContextMock)
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        code: 200,
+        data: {
+          enabled: true,
+          boards: [
+            {
+              id: 'board-1',
+              name: '重点值守',
+              groups: [{ id: 999, name: '全网互联', linked_source_group_ids: [] }],
+            },
+          ],
+        },
+      }),
+    })))
+
+    render(
+      <ThemeProvider theme={createBlueprintTheme('dark')}>
+        <MemoryRouter>
+          <PublicMonitorPage />
+        </MemoryRouter>
+      </ThemeProvider>,
+    )
+
+    expect(await screen.findByRole('slider', { name: '总监听音量' })).toBeInTheDocument()
+    expect(screen.queryByTestId('monitor-activate-audio')).not.toBeInTheDocument()
+  })
+
+  it('shows manual audio unlock fallback and non-sensitive radio telemetry when autoplay stays suspended', async () => {
+    let resumeAttempt = 0
+    class SuspendedAudioContextMock {
+      state: AudioContextState = 'suspended'
+      sampleRate = 16000
+      destination = {}
+      createGain = () => ({ gain: { value: 1 }, connect() {}, disconnect() {} })
+      createDynamicsCompressor = () => ({ connect() {}, disconnect() {} })
+      addEventListener() {}
+      removeEventListener() {}
+      resume = vi.fn(async () => {
+        resumeAttempt += 1
+        if (resumeAttempt > 1) {
+          this.state = 'running'
+        }
+      })
+      close = vi.fn(async () => {})
+    }
+    vi.stubGlobal('AudioContext', SuspendedAudioContextMock)
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        code: 200,
+        data: {
+          enabled: true,
+          boards: [
+            {
+              id: 'board-1',
+              name: '华东专网',
+              groups: [
+                { id: 999, name: '全网互联', linked_source_group_ids: [1002] },
+                { id: 1005, name: '应急频道', linked_source_group_ids: [] },
+              ],
+            },
+          ],
+        },
+      }),
+    })))
+
+    render(
+      <ThemeProvider theme={createBlueprintTheme('dark')}>
+        <MemoryRouter>
+          <PublicMonitorPage />
+        </MemoryRouter>
+      </ThemeProvider>,
+    )
+
+    const activateBtn = await screen.findByTestId('monitor-activate-audio')
+    expect(activateBtn).toHaveTextContent('点击开启声音')
+    expect(screen.queryByText(/自动播放受限/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/只读实时语音/)).not.toBeInTheDocument()
+    expect(screen.getByTestId('monitor-telemetry-bar')).toHaveTextContent('守听频道 2 路')
+    expect(screen.getByTestId('monitor-telemetry-bar')).toHaveTextContent('当前通联 0 路')
+    expect(screen.getByText('已接入 1 路互联')).toBeInTheDocument()
+
+    const ws = PageMockWebSocket.instances[0]
+    act(() => {
+      ws.onopen?.()
+    })
+    act(() => {
+      ws.onmessage?.({ data: buildVoicePacket('BH4TEST', 9, 1002, 3) })
+    })
+
+    expect(screen.getByText('BH4TEST-9')).toBeInTheDocument()
+    expect(screen.getByText('Box32-ANA')).toBeInTheDocument()
+    expect(screen.getByText('来自 #1002 互联')).toBeInTheDocument()
+    expect(screen.getByTestId('monitor-telemetry-bar')).toHaveTextContent('当前通联 1 路')
+
+    fireEvent.click(activateBtn)
+
+    await waitFor(() => {
+      expect(screen.getByRole('slider', { name: '总监听音量' })).toBeInTheDocument()
+    })
+    expect(screen.queryByTestId('monitor-activate-audio')).not.toBeInTheDocument()
   })
 })

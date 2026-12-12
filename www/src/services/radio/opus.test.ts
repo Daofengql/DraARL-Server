@@ -204,3 +204,30 @@ it('computes logarithmic speech-band spectrum from decoded PCM before AudioConte
     monitorMixer.destroy()
   }
 })
+
+it('does not hang init() if browser suspends AudioContext and keeps resume() pending', async () => {
+  const listeners = new Map<string, Set<() => void>>()
+  class SuspendedAudioContextMock extends AudioContextMock {
+    state = 'suspended'
+    addEventListener = (type: string, fn: () => void) => {
+      if (!listeners.has(type)) listeners.set(type, new Set())
+      listeners.get(type)!.add(fn)
+    }
+    removeEventListener = (type: string, fn: () => void) => {
+      listeners.get(type)?.delete(fn)
+    }
+    resume = vi.fn(() => new Promise<void>(() => {}))
+  }
+
+  vi.stubGlobal('AudioContext', SuspendedAudioContextMock)
+  const states: string[] = []
+  const suspendedMixer = new MultiChannelAudioMixer({ enableChannelAnalysers: true })
+  suspendedMixer.setAudioStateChangeHandler((s) => states.push(s))
+  try {
+    await suspendedMixer.init()
+    expect(suspendedMixer.getAudioContextState()).toBe('suspended')
+    expect(states).toContain('suspended')
+  } finally {
+    suspendedMixer.destroy()
+  }
+})

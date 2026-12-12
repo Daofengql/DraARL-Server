@@ -14,6 +14,7 @@ function buildPacket(options: {
   type: number
   callsign?: string
   ssid?: number
+  devModel?: number
   sourceGroupId?: number
   payload?: number[]
   username?: string
@@ -29,7 +30,7 @@ function buildPacket(options: {
     bytes.set(new TextEncoder().encode(options.username).slice(0, 32), 6)
   }
   bytes[48] = options.type
-  bytes[49] = 1
+  bytes[49] = options.devModel ?? 1
   bytes[50] = options.ssid ?? 7
   if (options.callsign) {
     bytes.set(new TextEncoder().encode(options.callsign).slice(0, 32), 54)
@@ -84,11 +85,12 @@ class MockWebSocket {
 
 describe('monitorService protocol & routing helpers', () => {
   it('decodes Type 5 Opus voice packets and rejects Type 4 text or invalid packets', () => {
-    const voice = buildPacket({ type: PacketType.OPUS_16K, callsign: 'BG7XXX', ssid: 7, sourceGroupId: 999, payload: [0x80, 0xaa] })
+    const voice = buildPacket({ type: PacketType.OPUS_16K, callsign: 'BG7XXX', ssid: 7, devModel: 105, sourceGroupId: 999, payload: [0x80, 0xaa] })
     const decoded = decodeMonitorVoicePacket(voice)
     expect(decoded).not.toBeNull()
     expect(decoded!.callsign).toBe('BG7XXX')
     expect(decoded!.ssid).toBe(7)
+    expect(decoded!.devModel).toBe(105)
     expect(decoded!.sourceGroupId).toBe(999)
     expect(Array.from(decoded!.opusData)).toEqual([0x80, 0xaa])
 
@@ -200,9 +202,14 @@ describe('MonitorRadioService runtime behavior', () => {
     expect(Object.keys(latestActivities)).toHaveLength(0)
     expect(mixerMock.play).not.toHaveBeenCalled()
 
-    // Cross-linked Type 5 voice from group 1002 lands uniquely on card 999
-    ws.emitMessage(buildPacket({ type: PacketType.OPUS_16K, callsign: 'BG7XXX', ssid: 7, sourceGroupId: 1002 }))
-    expect(latestActivities[999]).toMatchObject({ groupId: 999, callsign: 'BG7XXX', ssid: 7, sourceGroupId: 1002 })
+    // Cross-linked Type 5 voice from group 1002 lands uniquely on card 999 and preserves startedAt for ongoing TX
+    ws.emitMessage(buildPacket({ type: PacketType.OPUS_16K, callsign: 'BG7XXX', ssid: 7, devModel: 3, sourceGroupId: 1002 }))
+    const firstStartedAt = latestActivities[999]?.startedAt
+    expect(latestActivities[999]).toMatchObject({ groupId: 999, callsign: 'BG7XXX', ssid: 7, devModel: 3, sourceGroupId: 1002 })
+    expect(typeof firstStartedAt).toBe('number')
+    vi.advanceTimersByTime(200)
+    ws.emitMessage(buildPacket({ type: PacketType.OPUS_16K, callsign: 'BG7XXX', ssid: 7, devModel: 3, sourceGroupId: 1002 }))
+    expect(latestActivities[999]?.startedAt).toBe(firstStartedAt)
     expect(latestActivities[1005]).toBeUndefined()
     expect(mixerMock.play).toHaveBeenCalledWith('999:BG7XXX-7', 999, expect.any(Uint8Array))
 

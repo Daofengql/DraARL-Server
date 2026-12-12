@@ -227,7 +227,7 @@ export function PublicMonitorTab({
               />
 
               <Alert severity="info" sx={{ mb: 3 }}>
-                安全与脱敏边界：匿名监听仅下发 Type 5 实时语音，不拉取也不留存历史记录和录音，禁止上行发射；页面仅展示「#群组ID · 群组名称」与当前发言的「呼号-SSID」，隐藏在线设备数、旁听人数与用户名。
+                安全与脱敏边界：公共监听仅下发实时语音流，不拉取也不留存历史记录和录音，禁止上行发射；页面仅展示「#群组ID · 群组名称」、当前发言的「呼号-SSID」、终端型号与通道路由状态，隐藏在线设备数、旁听人数与用户名。
               </Alert>
 
               {prunedGroupIds.length > 0 && (
@@ -287,7 +287,7 @@ export function PublicMonitorTab({
                 />
               </Box>
               <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-                仅展示已启用的公开实体群组（type=1, status=1），私有群组与虚拟互联组不可选。取消勾选时会自动从下方二次分组中同步移除。
+                仅展示已启用的公开实体群组，私有群组与虚拟互联组不可选。取消勾选时会自动从下方二次分组中同步移除。
               </Typography>
 
               <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5, mb: 2, alignItems: 'center' }}>

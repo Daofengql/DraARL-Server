@@ -1014,10 +1014,18 @@ export class MultiChannelAudioMixer {
   private muted = false
   private startupBuffer = 0.16
   private playbackStats = { late: 0, droppedBacklog: 0 }
+  private audioStateHandler: ((state: AudioContextState | 'uninitialized') => void) | null = null
+  private readonly handleAudioContextStateChange = () => {
+    this.audioStateHandler?.(this.getAudioContextState())
+  }
 
   constructor(options: MultiChannelAudioMixerOptions = {}) {
     this.enableChannelAnalysers = Boolean(options.enableChannelAnalysers)
     this.analyserFftSize = options.analyserFftSize ?? SPECTRUM_FFT_SIZE
+  }
+
+  setAudioStateChangeHandler(handler: ((state: AudioContextState | 'uninitialized') => void) | null): void {
+    this.audioStateHandler = handler
   }
 
   getAudioContextState(): AudioContextState | 'uninitialized' {
@@ -1046,15 +1054,29 @@ export class MultiChannelAudioMixer {
         sampleRate: OPUS_SAMPLE_RATE,
         latencyHint: 'interactive',
       })
+      if (typeof this.audioContext.addEventListener === 'function') {
+        this.audioContext.addEventListener('statechange', this.handleAudioContextStateChange)
+      }
       this.masterGain = this.audioContext.createGain()
       this.compressor = this.audioContext.createDynamicsCompressor()
       this.masterGain.gain.value = this.muted ? 0 : this.volume
       this.masterGain.connect(this.compressor)
       this.compressor.connect(this.audioContext.destination)
     }
-    if (this.audioContext.state === 'suspended') {
-      await this.audioContext.resume()
+    if (this.audioContext.state === 'suspended' && typeof this.audioContext.resume === 'function') {
+      // 某些浏览器在无用户手势时会将 resume() 永久挂起，限定短等待窗口以免阻塞调用方；
+      // 若浏览器随后解锁并触发 statechange，audioStateHandler 会立即同步通知 UI。
+      let timerId: ReturnType<typeof setTimeout> | null = null
+      const resumePromise = this.audioContext.resume().catch(() => undefined)
+      await Promise.race([
+        resumePromise,
+        new Promise<void>((resolve) => {
+          timerId = setTimeout(resolve, 120)
+        }),
+      ])
+      if (timerId !== null) clearTimeout(timerId)
     }
+    this.audioStateHandler?.(this.getAudioContextState())
   }
 
   async play(streamKey: string, groupId: number, opusData: Uint8Array): Promise<void> {
@@ -1462,6 +1484,10 @@ export class MultiChannelAudioMixer {
     this.channelGains.clear()
     this.masterGain?.disconnect()
     this.compressor?.disconnect()
+    if (this.audioContext && typeof this.audioContext.removeEventListener === 'function') {
+      this.audioContext.removeEventListener('statechange', this.handleAudioContextStateChange)
+    }
+    this.audioStateHandler = null
     void this.audioContext?.close()
     this.audioContext = null
     this.masterGain = null

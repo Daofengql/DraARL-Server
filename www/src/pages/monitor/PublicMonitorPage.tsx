@@ -24,6 +24,7 @@ import VolumeOff from '@mui/icons-material/VolumeOff'
 import VolumeUp from '@mui/icons-material/VolumeUp'
 import { PublicPageLayout } from '../../components/layout'
 import { blueprintGridSx } from '../../theme/blueprint'
+import { getDevModelName } from '../../utils/deviceModel'
 import { usePageTitle } from '../../hooks/usePageTitle'
 import {
   fetchPublicMonitorConfig,
@@ -69,8 +70,23 @@ const STATUS_META: Record<MonitorConnectionStatus, { label: string; color: 'defa
   reconnecting: { label: '重连中', color: 'warning' },
   disconnected: { label: '已断开', color: 'default' },
   disabled: { label: '未开启', color: 'default' },
-  capacity_reached: { label: '连接数已满', color: 'error' },
-  ip_limit_reached: { label: '单 IP 并发已达上限', color: 'error' },
+  capacity_reached: { label: '通道已满', color: 'error' },
+  ip_limit_reached: { label: '同时连接过多', color: 'error' },
+}
+
+function formatTxDuration(startedAt: number, nowMs: number): string {
+  const totalSeconds = Math.max(0, Math.floor((nowMs - startedAt) / 1000))
+  const minutes = Math.floor(totalSeconds / 60)
+  const seconds = totalSeconds % 60
+  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
+}
+
+function formatClockHMS(ms: number, useUtc = false): string {
+  const d = new Date(ms)
+  const h = useUtc ? d.getUTCHours() : d.getHours()
+  const m = useUtc ? d.getUTCMinutes() : d.getMinutes()
+  const s = useUtc ? d.getUTCSeconds() : d.getSeconds()
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
 }
 
 interface ChannelCardProps {
@@ -79,6 +95,8 @@ interface ChannelCardProps {
   muted: boolean
   volume: number
   audioUnlocked: boolean
+  txElapsedLabel: string | null
+  onActivateAudio: () => void
   onToggleMute: (groupId: number) => void
   onVolumeChange: (groupId: number, volume: number) => void
   registerCanvas: (groupId: number, canvas: HTMLCanvasElement | null) => void
@@ -90,6 +108,8 @@ const MonitorChannelCard = memo(function MonitorChannelCard({
   muted,
   volume,
   audioUnlocked,
+  txElapsedLabel,
+  onActivateAudio,
   onToggleMute,
   onVolumeChange,
   registerCanvas,
@@ -97,6 +117,9 @@ const MonitorChannelCard = memo(function MonitorChannelCard({
   const theme = useTheme()
   const isActive = Boolean(activity)
   const speakerLabel = activity ? `${activity.callsign}-${activity.ssid}` : ''
+  const terminalLabel = activity && activity.devModel > 0 ? getDevModelName(activity.devModel) : ''
+  const isCrossLinked = Boolean(activity && activity.sourceGroupId > 0 && activity.sourceGroupId !== group.id)
+  const linkedCount = group.linked_source_group_ids?.length ?? 0
 
   const glowShadow = isActive
     ? `0 0 0 1px ${theme.palette.primary.main}, 0 0 22px ${alpha(theme.palette.primary.main, theme.palette.mode === 'dark' ? 0.36 : 0.24)}`
@@ -110,7 +133,7 @@ const MonitorChannelCard = memo(function MonitorChannelCard({
       sx={{
         display: 'flex',
         flexDirection: 'column',
-        minHeight: 214,
+        minHeight: 228,
         position: 'relative',
         borderWidth: 1,
         borderColor: isActive ? 'primary.main' : 'divider',
@@ -121,7 +144,7 @@ const MonitorChannelCard = memo(function MonitorChannelCard({
         transition: 'border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease',
       }}
     >
-      {/* 顶部栏：仅显示 #群组ID · 群组名称 + 前端本地静音/音量滑块 */}
+      {/* 顶部栏：#群组ID · 群组名称 + 频道音量控制 */}
       <Box
         sx={{
           display: 'flex',
@@ -149,7 +172,7 @@ const MonitorChannelCard = memo(function MonitorChannelCard({
         </Typography>
 
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexShrink: 0 }}>
-          <Tooltip title={muted ? '取消此频道静音' : '静音此频道（仅本地有效）'}>
+          <Tooltip title={muted ? '取消此频道静音' : '静音此频道'}>
             <IconButton
               size="small"
               aria-label={muted ? `取消静音 #${group.id}` : `静音 #${group.id}`}
@@ -180,6 +203,118 @@ const MonitorChannelCard = memo(function MonitorChannelCard({
         </Box>
       </Box>
 
+      {/* 非敏感遥测条：接收状态 / 终端型号 / 路由来源 / 实时通联计时 */}
+      <Box
+        sx={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 1,
+          px: 2,
+          pt: 1,
+          minHeight: 28,
+          fontFamily: 'monospace',
+          fontSize: '0.68rem',
+        }}
+      >
+        {isActive && activity ? (
+          <>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.65, flexWrap: 'wrap', minWidth: 0 }}>
+              <Box
+                component="span"
+                sx={{
+                  px: 0.6,
+                  py: 0.1,
+                  border: '1px solid',
+                  borderColor: 'primary.main',
+                  bgcolor: alpha(theme.palette.primary.main, 0.14),
+                  color: 'primary.main',
+                  fontWeight: 700,
+                  letterSpacing: '0.06em',
+                  lineHeight: 1.3,
+                }}
+              >
+                RX
+              </Box>
+              {terminalLabel && (
+                <Box
+                  component="span"
+                  sx={{
+                    px: 0.6,
+                    py: 0.1,
+                    border: '1px solid',
+                    borderColor: 'divider',
+                    color: 'text.secondary',
+                    lineHeight: 1.3,
+                  }}
+                >
+                  {terminalLabel}
+                </Box>
+              )}
+              <Box
+                component="span"
+                sx={{
+                  px: 0.6,
+                  py: 0.1,
+                  border: '1px solid',
+                  borderColor: isCrossLinked ? alpha(theme.palette.secondary.main, 0.5) : 'divider',
+                  color: isCrossLinked ? 'secondary.main' : 'text.secondary',
+                  lineHeight: 1.3,
+                }}
+              >
+                {isCrossLinked ? `来自 #${activity.sourceGroupId} 互联` : '本组直通'}
+              </Box>
+            </Box>
+            {txElapsedLabel && (
+              <Typography
+                component="span"
+                variant="caption"
+                sx={{
+                  fontFamily: 'monospace',
+                  fontVariantNumeric: 'tabular-nums',
+                  fontSize: '0.72rem',
+                  fontWeight: 700,
+                  color: 'primary.main',
+                  flexShrink: 0,
+                }}
+              >
+                {txElapsedLabel}
+              </Typography>
+            )}
+          </>
+        ) : (
+          <>
+            <Typography
+              component="span"
+              variant="caption"
+              sx={{
+                fontFamily: 'monospace',
+                fontSize: '0.68rem',
+                letterSpacing: '0.08em',
+                color: 'text.disabled',
+                userSelect: 'none',
+              }}
+            >
+              STANDBY · 守听
+            </Typography>
+            {linkedCount > 0 && (
+              <Typography
+                component="span"
+                variant="caption"
+                sx={{
+                  fontFamily: 'monospace',
+                  fontSize: '0.68rem',
+                  color: 'text.secondary',
+                  userSelect: 'none',
+                }}
+              >
+                已接入 {linkedCount} 路互联
+              </Typography>
+            )}
+          </>
+        )}
+      </Box>
+
       {/* 主体：呼号显示 + 正下方多色音量跃动频谱 */}
       <Box
         sx={{
@@ -188,10 +323,11 @@ const MonitorChannelCard = memo(function MonitorChannelCard({
           flexDirection: 'column',
           alignItems: 'center',
           justifyContent: 'center',
-          gap: 1.5,
+          gap: 1.25,
           px: 2,
-          py: 2,
-          minHeight: 156,
+          pt: 0.75,
+          pb: 1.75,
+          minHeight: 146,
         }}
       >
         <Box
@@ -240,11 +376,11 @@ const MonitorChannelCard = memo(function MonitorChannelCard({
               variant="body2"
               sx={{
                 color: 'text.disabled',
-                letterSpacing: '0.12em',
+                letterSpacing: '0.14em',
                 userSelect: 'none',
               }}
             >
-              待机监听
+              静噪守听 · 等待语音
             </Typography>
           )}
         </Box>
@@ -279,9 +415,15 @@ const MonitorChannelCard = memo(function MonitorChannelCard({
         </Box>
 
         {isActive && !audioUnlocked && (
-          <Typography variant="caption" color="text.secondary" sx={{ mt: -0.75, fontSize: '0.72rem' }}>
-            点击顶部「开启监听音频」可同步收听声音
-          </Typography>
+          <Button
+            size="small"
+            variant="text"
+            color="warning"
+            onClick={onActivateAudio}
+            sx={{ mt: -0.75, py: 0.15, px: 1, fontSize: '0.72rem', minWidth: 0 }}
+          >
+            正在接收语音 · 点击此处或页面任意位置开启声音
+          </Button>
         )}
       </Box>
     </Paper>
@@ -308,6 +450,7 @@ export function PublicMonitorPage() {
   const [masterVolume, setMasterVolume] = useState(0.85)
   const [channelVolumes, setChannelVolumes] = useState<Record<number, { volume: number; muted: boolean }>>({})
   const [isFullscreen, setIsFullscreen] = useState(false)
+  const [nowMs, setNowMs] = useState(() => Date.now())
 
   const selectedBoardIdRef = useRef(selectedBoardId)
   useEffect(() => {
@@ -323,6 +466,19 @@ export function PublicMonitorPage() {
     () => boards.find((board) => board.id === selectedBoardId) ?? boards[0] ?? null,
     [boards, selectedBoardId],
   )
+
+  const activeChannelCount = useMemo(() => {
+    if (!selectedBoard) return 0
+    return selectedBoard.groups.reduce((count, group) => (activities[group.id] ? count + 1 : count), 0)
+  }, [activities, selectedBoard])
+
+  useEffect(() => {
+    if (loading || disabledMessage || !selectedBoard) return
+    const timer = setInterval(() => {
+      setNowMs(Date.now())
+    }, 1000)
+    return () => clearInterval(timer)
+  }, [disabledMessage, loading, selectedBoard])
 
   const registerCanvas = useCallback((groupId: number, canvas: HTMLCanvasElement | null) => {
     if (canvas) {
@@ -428,6 +584,11 @@ export function PublicMonitorPage() {
     } else if (reconnectAfterLoad || !serviceRef.current.isConnected()) {
       serviceRef.current.connect(targetBoard)
     }
+    // 尝试自动开启实时监听音频（若由站内点击进入或浏览器允许自动播放将直接进入收听状态；
+    // 若浏览器策略拦截，则在全局手势监听器与兜底按钮中于首次交互时无缝解锁）。
+    if (!serviceRef.current.isAudioUnlocked()) {
+      void serviceRef.current.activateAudio()
+    }
   }, [])
 
   // Wire service callbacks and clean up on unmount (StrictMode safe)
@@ -458,6 +619,10 @@ export function PublicMonitorPage() {
       onConfigReloadNeeded: (reconnect) => {
         if (serviceRef.current !== service) return
         void loadConfig(reconnect)
+      },
+      onAudioStateChange: (unlocked) => {
+        if (serviceRef.current !== service) return
+        setAudioUnlocked(unlocked)
       },
       onError: (msg) => {
         if (serviceRef.current !== service) return
@@ -575,12 +740,28 @@ export function PublicMonitorPage() {
     }
   }, [activeGroupIds, drawChannelBars, selectedBoard])
 
-  const handleActivateAudio = async () => {
+  const handleActivateAudio = useCallback(async () => {
     const ok = await serviceRef.current?.activateAudio()
     if (ok) {
       setAudioUnlocked(true)
     }
-  }
+  }, [])
+
+  // 若浏览器禁止页面加载时自动播放音频，在任意首次交互（点击看板/频道/滑块/空白处或按键）时自动解锁。
+  useEffect(() => {
+    if (audioUnlocked || disabledMessage || boards.length === 0) return
+    const unlockOnGesture = () => {
+      void handleActivateAudio()
+    }
+    window.addEventListener('pointerdown', unlockOnGesture, { capture: true, passive: true })
+    window.addEventListener('touchstart', unlockOnGesture, { capture: true, passive: true })
+    window.addEventListener('keydown', unlockOnGesture, { capture: true })
+    return () => {
+      window.removeEventListener('pointerdown', unlockOnGesture, { capture: true })
+      window.removeEventListener('touchstart', unlockOnGesture, { capture: true })
+      window.removeEventListener('keydown', unlockOnGesture, { capture: true })
+    }
+  }, [audioUnlocked, boards.length, disabledMessage, handleActivateAudio])
 
   const handleSelectBoard = (_: React.SyntheticEvent, nextBoardId: string) => {
     const target = boards.find((b) => b.id === nextBoardId)
@@ -659,172 +840,256 @@ export function PublicMonitorPage() {
 
   const content = (
     <Box sx={{ width: '100%', minWidth: 0 }}>
-      {/* 顶部监控控制栏 */}
+      {/* 顶部监控控制台与实时遥测信息栏 */}
       <Paper
         variant="outlined"
         sx={{
-          p: { xs: 1.5, sm: 2 },
           mb: 2.5,
-          display: 'flex',
-          flexDirection: { xs: 'column', lg: 'row' },
-          alignItems: { xs: 'stretch', lg: 'center' },
-          justifyContent: 'space-between',
-          gap: 2,
+          overflow: 'hidden',
         }}
       >
-        {/* 左侧：标题与二次分组切换栏 */}
-        <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 2, minWidth: 0 }}>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexShrink: 0 }}>
-            <Box
-              sx={{
-                width: 32,
-                height: 32,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                border: '1px solid',
-                borderColor: 'primary.main',
-                color: 'primary.main',
-              }}
-            >
-              <GraphicEq fontSize="small" />
+        <Box
+          sx={{
+            p: { xs: 1.5, sm: 2 },
+            display: 'flex',
+            flexDirection: { xs: 'column', lg: 'row' },
+            alignItems: { xs: 'stretch', lg: 'center' },
+            justifyContent: 'space-between',
+            gap: 2,
+          }}
+        >
+          {/* 左侧：台站标题与分组切换栏 */}
+          <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 2, minWidth: 0 }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexShrink: 0 }}>
+              <Box
+                sx={{
+                  width: 34,
+                  height: 34,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  border: '1px solid',
+                  borderColor: 'primary.main',
+                  color: 'primary.main',
+                }}
+              >
+                <GraphicEq fontSize="small" />
+              </Box>
+              <Box>
+                <Typography component="h1" variant="h6" sx={{ lineHeight: 1.2, fontWeight: 700 }}>
+                  实时监听大屏
+                </Typography>
+                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', lineHeight: 1.2, letterSpacing: '0.04em' }}>
+                  LIVE RADIO MONITOR · 业余无线电实时语音守听
+                </Typography>
+              </Box>
             </Box>
-            <Box>
-              <Typography component="h1" variant="h6" sx={{ lineHeight: 1.2, fontWeight: 700 }}>
-                实时监听大屏
-              </Typography>
-              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', lineHeight: 1.2 }}>
-                PUBLIC LIVE MONITOR · 只读实时语音
-              </Typography>
-            </Box>
+
+            {!disabledMessage && boards.length === 1 && (
+              <Chip
+                size="small"
+                variant="outlined"
+                color="secondary"
+                label={boards[0].name}
+                sx={{ fontWeight: 600 }}
+              />
+            )}
+
+            {!disabledMessage && boards.length > 1 && selectedBoard && (
+              <Tabs
+                value={selectedBoard.id}
+                onChange={handleSelectBoard}
+                variant="scrollable"
+                scrollButtons="auto"
+                aria-label="选择监听分组看板"
+                sx={{
+                  minHeight: 38,
+                  '& .MuiTab-root': { minHeight: 38, py: 0.75, px: 1.75 },
+                }}
+              >
+                {boards.map((board) => (
+                  <Tab key={board.id} value={board.id} label={board.name} />
+                ))}
+              </Tabs>
+            )}
           </Box>
 
-          {!disabledMessage && boards.length === 1 && (
-            <Chip
-              size="small"
-              variant="outlined"
-              color="secondary"
-              label={boards[0].name}
-              sx={{ fontWeight: 600 }}
-            />
-          )}
+          {/* 右侧：连接状态、音频控制、手动开启声音与全屏 */}
+          <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1.25, justifyContent: { xs: 'space-between', lg: 'flex-end' } }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
+              <Chip
+                size="small"
+                variant="outlined"
+                color={statusMeta.color}
+                label={statusMeta.label}
+                data-testid="monitor-status-chip"
+              />
+              {canReconnect && (
+                <Tooltip title="重新连接">
+                  <IconButton
+                    size="small"
+                    aria-label="重新连接监听大屏"
+                    onClick={() => serviceRef.current?.reconnect()}
+                  >
+                    <Refresh fontSize="small" />
+                  </IconButton>
+                </Tooltip>
+              )}
+            </Box>
 
-          {!disabledMessage && boards.length > 1 && selectedBoard && (
-            <Tabs
-              value={selectedBoard.id}
-              onChange={handleSelectBoard}
-              variant="scrollable"
-              scrollButtons="auto"
-              aria-label="选择监听分组看板"
-              sx={{
-                minHeight: 38,
-                '& .MuiTab-root': { minHeight: 38, py: 0.75, px: 1.75 },
-              }}
-            >
-              {boards.map((board) => (
-                <Tab key={board.id} value={board.id} label={board.name} />
-              ))}
-            </Tabs>
-          )}
-        </Box>
+            {!disabledMessage && boards.length > 0 && (
+              audioUnlocked ? (
+                <Box
+                  sx={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 1,
+                    px: 1.25,
+                    py: 0.5,
+                    border: '1px solid',
+                    borderColor: 'divider',
+                  }}
+                >
+                  <Tooltip title={masterMuted ? '恢复监听音频' : '全局静音'}>
+                    <IconButton
+                      size="small"
+                      aria-label={masterMuted ? '恢复全局音频' : '全局静音'}
+                      onClick={handleToggleMasterMute}
+                      sx={{ p: 0.5, color: masterMuted ? 'error.main' : 'primary.main' }}
+                    >
+                      {masterMuted ? <VolumeOff fontSize="small" /> : <VolumeUp fontSize="small" />}
+                    </IconButton>
+                  </Tooltip>
+                  <Slider
+                    size="small"
+                    aria-label="总监听音量"
+                    value={Math.round((masterMuted ? 0 : masterVolume) * 100)}
+                    min={0}
+                    max={100}
+                    onChange={handleMasterVolumeChange}
+                    sx={{
+                      width: { xs: 84, sm: 108 },
+                      py: 0.5,
+                      color: masterMuted ? 'text.disabled' : 'primary.main',
+                      '& .MuiSlider-thumb': { width: 12, height: 12, borderRadius: 0 },
+                    }}
+                  />
+                  <Typography
+                    variant="caption"
+                    color="text.secondary"
+                    sx={{ minWidth: 34, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}
+                  >
+                    {Math.round((masterMuted ? 0 : masterVolume) * 100)}%
+                  </Typography>
+                </Box>
+              ) : (
+                <Button
+                  variant="contained"
+                  color="warning"
+                  size="small"
+                  startIcon={<VolumeUp />}
+                  onClick={() => void handleActivateAudio()}
+                  data-testid="monitor-activate-audio"
+                >
+                  点击开启声音
+                </Button>
+              )
+            )}
 
-        {/* 右侧：连接状态、音频激活与总控、全屏 */}
-        <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1.25, justifyContent: { xs: 'space-between', lg: 'flex-end' } }}>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
-            <Chip
-              size="small"
-              variant="outlined"
-              color={statusMeta.color}
-              label={statusMeta.label}
-              data-testid="monitor-status-chip"
-            />
-            {canReconnect && (
-              <Tooltip title="重新连接">
+            {!disabledMessage && boards.length > 0 && (
+              <Tooltip title={isFullscreen ? '退出全屏大屏模式' : '全屏大屏模式'}>
                 <IconButton
                   size="small"
-                  aria-label="重新连接监听大屏"
-                  onClick={() => serviceRef.current?.reconnect()}
+                  aria-label={isFullscreen ? '退出全屏大屏模式' : '进入全屏大屏模式'}
+                  onClick={() => void handleToggleFullscreen()}
+                  sx={{ border: '1px solid', borderColor: 'divider' }}
                 >
-                  <Refresh fontSize="small" />
+                  {isFullscreen ? <FullscreenExit fontSize="small" /> : <Fullscreen fontSize="small" />}
                 </IconButton>
               </Tooltip>
             )}
           </Box>
-
-          {!disabledMessage && boards.length > 0 && (
-            audioUnlocked ? (
-              <Box
-                sx={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 1,
-                  px: 1.25,
-                  py: 0.5,
-                  border: '1px solid',
-                  borderColor: 'divider',
-                }}
-              >
-                <Tooltip title={masterMuted ? '恢复监听音频' : '全局静音'}>
-                  <IconButton
-                    size="small"
-                    aria-label={masterMuted ? '恢复全局音频' : '全局静音'}
-                    onClick={handleToggleMasterMute}
-                    sx={{ p: 0.5, color: masterMuted ? 'error.main' : 'primary.main' }}
-                  >
-                    {masterMuted ? <VolumeOff fontSize="small" /> : <VolumeUp fontSize="small" />}
-                  </IconButton>
-                </Tooltip>
-                <Slider
-                  size="small"
-                  aria-label="总监听音量"
-                  value={Math.round((masterMuted ? 0 : masterVolume) * 100)}
-                  min={0}
-                  max={100}
-                  onChange={handleMasterVolumeChange}
-                  sx={{
-                    width: { xs: 84, sm: 108 },
-                    py: 0.5,
-                    color: masterMuted ? 'text.disabled' : 'primary.main',
-                    '& .MuiSlider-thumb': { width: 12, height: 12, borderRadius: 0 },
-                  }}
-                />
-                <Typography
-                  variant="caption"
-                  color="text.secondary"
-                  sx={{ minWidth: 34, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}
-                >
-                  {Math.round((masterMuted ? 0 : masterVolume) * 100)}%
-                </Typography>
-              </Box>
-            ) : (
-              <Button
-                variant="contained"
-                size="small"
-                startIcon={<VolumeUp />}
-                onClick={() => void handleActivateAudio()}
-                data-testid="monitor-activate-audio"
-              >
-                点击开启监听音频
-              </Button>
-            )
-          )}
-
-          {!disabledMessage && boards.length > 0 && (
-            <Tooltip title={isFullscreen ? '退出全屏大屏模式' : '全屏大屏模式'}>
-              <IconButton
-                size="small"
-                aria-label={isFullscreen ? '退出全屏大屏模式' : '进入全屏大屏模式'}
-                onClick={() => void handleToggleFullscreen()}
-                sx={{ border: '1px solid', borderColor: 'divider' }}
-              >
-                {isFullscreen ? <FullscreenExit fontSize="small" /> : <Fullscreen fontSize="small" />}
-              </IconButton>
-            </Tooltip>
-          )}
         </Box>
+
+        {/* 非敏感台站遥测与实时时间栏 */}
+        {!loading && !disabledMessage && selectedBoard && (
+          <Box
+            data-testid="monitor-telemetry-bar"
+            sx={{
+              px: { xs: 1.5, sm: 2 },
+              py: 0.9,
+              borderTop: '1px solid',
+              borderColor: 'divider',
+              bgcolor: theme.palette.mode === 'dark' ? 'rgba(9, 19, 29, 0.58)' : 'rgba(244, 247, 250, 0.85)',
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: { xs: 1, sm: 2 },
+              fontFamily: 'monospace',
+              fontSize: '0.74rem',
+              color: 'text.secondary',
+            }}
+          >
+            <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: { xs: 1.5, sm: 2.5 } }}>
+              <Box component="span" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                守听频道{' '}
+                <Box component="strong" sx={{ color: 'text.primary' }}>
+                  {selectedBoard.groups.length}
+                </Box>{' '}
+                路
+              </Box>
+              <Box component="span" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                当前通联{' '}
+                <Box
+                  component="strong"
+                  sx={{ color: activeChannelCount > 0 ? 'primary.main' : 'text.primary' }}
+                >
+                  {activeChannelCount}
+                </Box>{' '}
+                路
+              </Box>
+              <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>
+                音频格式 OPUS 16kHz
+              </Box>
+              {!audioUnlocked && (
+                <Box
+                  component="button"
+                  type="button"
+                  onClick={() => void handleActivateAudio()}
+                  sx={{
+                    p: 0,
+                    border: 0,
+                    background: 'none',
+                    cursor: 'pointer',
+                    font: 'inherit',
+                    color: 'warning.main',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 0.5,
+                    '&:hover': { textDecoration: 'underline' },
+                  }}
+                >
+                  ● 静音守听中 · 点击页面任意位置或上方按钮开启声音
+                </Box>
+              )}
+            </Box>
+
+            <Box
+              component="span"
+              sx={{
+                fontVariantNumeric: 'tabular-nums',
+                color: 'text.secondary',
+                letterSpacing: '0.03em',
+              }}
+            >
+              本地 {formatClockHMS(nowMs, false)} · UTC {formatClockHMS(nowMs, true)}
+            </Box>
+          </Box>
+        )}
       </Paper>
 
-      {/* 告警提示（并发上限 / 连接错误） */}
+      {/* 告警提示（通道已满 / 连接异常） */}
       {(connectionStatus === 'capacity_reached' || connectionStatus === 'ip_limit_reached') && (
         <Alert
           severity="warning"
@@ -865,7 +1130,7 @@ export function PublicMonitorPage() {
         <Paper variant="outlined" sx={{ p: 6, textAlign: 'center' }}>
           <CircularProgress size={28} sx={{ mb: 2 }} />
           <Typography variant="body2" color="text.secondary">
-            正在加载公共监听频道配置...
+            正在接入实时监听频道...
           </Typography>
         </Paper>
       ) : disabledMessage ? (
@@ -875,7 +1140,7 @@ export function PublicMonitorPage() {
             {disabledMessage}
           </Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
-            管理员可在后台「站点配置 → 公共大屏」中随时开启并配置公开监听分组。
+            当前站点暂未开放公共语音监听服务，请稍后再来查看。
           </Typography>
           <Button component={RouterLink} to="/" variant="outlined">
             返回首页
@@ -884,10 +1149,10 @@ export function PublicMonitorPage() {
       ) : !selectedBoard || selectedBoard.groups.length === 0 ? (
         <Paper variant="outlined" sx={{ p: 6, textAlign: 'center' }}>
           <Typography variant="h6" gutterBottom>
-            当前暂无可监听的公开频道
+            当前暂无可收听的频道
           </Typography>
           <Typography variant="body2" color="text.secondary">
-            管理员尚未在公共大屏白名单中分配有效的公开群组。
+            当前监测分组暂未配置可守听频道，请切换其他分组或稍后再试。
           </Typography>
         </Paper>
       ) : (
@@ -906,14 +1171,17 @@ export function PublicMonitorPage() {
         >
           {selectedBoard.groups.map((group) => {
             const volState = channelVolumes[group.id]
+            const activity = activities[group.id]
             return (
               <MonitorChannelCard
                 key={group.id}
                 group={group}
-                activity={activities[group.id]}
+                activity={activity}
                 muted={volState?.muted ?? false}
                 volume={volState?.volume ?? 1}
                 audioUnlocked={audioUnlocked}
+                txElapsedLabel={activity ? formatTxDuration(activity.startedAt, nowMs) : null}
+                onActivateAudio={() => void handleActivateAudio()}
                 onToggleMute={handleToggleChannelMute}
                 onVolumeChange={handleChannelVolumeChange}
                 registerCanvas={registerCanvas}

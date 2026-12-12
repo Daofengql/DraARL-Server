@@ -43,13 +43,16 @@ export interface MonitorChannelActivity {
   groupId: number
   callsign: string
   ssid: number
+  devModel: number
   sourceGroupId: number
+  startedAt: number
   lastVoiceAt: number
 }
 
 export interface DecodedMonitorVoicePacket {
   callsign: string
   ssid: number
+  devModel: number
   sourceGroupId: number
   opusData: Uint8Array
 }
@@ -69,6 +72,7 @@ export interface MonitorServiceCallbacks {
   onActivityChange?: (activities: Record<number, MonitorChannelActivity>) => void
   onBoardConfirmed?: (boardId: string, groupIds: number[]) => void
   onConfigReloadNeeded?: (reconnect: boolean) => void
+  onAudioStateChange?: (unlocked: boolean) => void
   onError?: (message: string) => void
 }
 
@@ -101,6 +105,7 @@ export function decodeMonitorVoicePacket(data: ArrayBuffer): DecodedMonitorVoice
   const packetType = bytes[48]
   if (packetType !== PacketType.OPUS_16K) return null
 
+  const devModel = bytes[49]
   const ssid = bytes[50]
   const callsign = decodeFixedCString(bytes, 54, 32)
   const sourceGroupId = view.getUint32(86, false)
@@ -112,6 +117,7 @@ export function decodeMonitorVoicePacket(data: ArrayBuffer): DecodedMonitorVoice
   return {
     callsign: callsign || 'UNKNOWN',
     ssid,
+    devModel,
     sourceGroupId,
     opusData,
   }
@@ -282,10 +288,16 @@ export class MonitorRadioService {
     this.mixer = mixer ?? new MultiChannelAudioMixer({ enableChannelAnalysers: true, analyserFftSize: 256 })
     this.mixer.setVolume(this.masterVolume)
     this.mixer.setPlaybackBuffer(160)
+    if (typeof this.mixer.setAudioStateChangeHandler === 'function') {
+      this.mixer.setAudioStateChangeHandler((state) => {
+        this.callbacks.onAudioStateChange?.(state === 'running')
+      })
+    }
   }
 
   setCallbacks(callbacks: MonitorServiceCallbacks): void {
     this.callbacks = callbacks
+    callbacks.onAudioStateChange?.(this.isAudioUnlocked())
   }
 
   getStatus(): MonitorConnectionStatus {
@@ -303,8 +315,11 @@ export class MonitorRadioService {
   async activateAudio(): Promise<boolean> {
     try {
       await this.mixer.init()
-      return this.mixer.getAudioContextState() === 'running'
+      const unlocked = this.mixer.getAudioContextState() === 'running'
+      this.callbacks.onAudioStateChange?.(unlocked)
+      return unlocked
     } catch {
+      this.callbacks.onAudioStateChange?.(false)
       return false
     }
   }
@@ -613,17 +628,22 @@ export class MonitorRadioService {
 
     const now = Date.now()
     const existing = this.activities.get(targetGroupId)
-    const changed =
-      !existing ||
-      existing.callsign !== packet.callsign ||
-      existing.ssid !== packet.ssid ||
-      existing.sourceGroupId !== packet.sourceGroupId
+    const sameSpeaker =
+      existing !== undefined &&
+      existing.callsign === packet.callsign &&
+      existing.ssid === packet.ssid &&
+      existing.devModel === packet.devModel &&
+      existing.sourceGroupId === packet.sourceGroupId
+    const startedAt = sameSpeaker ? existing.startedAt : now
+    const changed = !sameSpeaker
 
     this.activities.set(targetGroupId, {
       groupId: targetGroupId,
       callsign: packet.callsign,
       ssid: packet.ssid,
+      devModel: packet.devModel,
       sourceGroupId: packet.sourceGroupId,
+      startedAt,
       lastVoiceAt: now,
     })
 

@@ -986,6 +986,20 @@
         },
         "type": "object"
       },
+      "UpdateGroupPublicMonitorRequest": {
+        "properties": {
+          "allowed": {
+            "type": "boolean"
+          },
+          "board_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
       "UpdateGroupRequest": {
         "properties": {
           "id": {
@@ -1771,7 +1785,7 @@
   "info": {
     "description": "Generated from Gin registrations and request struct tags. Response payloads and protocol-specific authentication are documented in the usage manual; absent response schemas are intentional, not inferred guarantees.",
     "title": "DraARL HTTP API",
-    "version": "2.0.1-alpha15"
+    "version": "2.0.1"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -1962,6 +1976,58 @@
         ],
         "summary": "handler.GetAdminGroups",
         "x-handler": "handler.GetAdminGroups",
+        "x-required-role": "admin"
+      }
+    },
+    "/api/admin/groups/{id}/public-monitor": {
+      "put": {
+        "description": "UpdateGroupPublicMonitor 在群组管理设置中直接配置单个公开群组的公共大屏准入与看板归属（管理员）。",
+        "operationId": "put_api_admin_groups_id_public_monitor",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateGroupPublicMonitorRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Successful response; see handler-specific usage documentation"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Invalid input, authentication, permission or missing resource"
+          },
+          "5XX": {
+            "description": "Dependency failure or internal error"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "siteConfigHandler.UpdateGroupPublicMonitor",
+        "x-handler": "siteConfigHandler.UpdateGroupPublicMonitor",
         "x-required-role": "admin"
       }
     },

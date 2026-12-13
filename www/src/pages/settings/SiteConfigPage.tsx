@@ -92,8 +92,10 @@ export function SiteConfigPage() {
           setConfig={siteConfig.setPublicMonitor}
           availableGroups={siteConfig.availableMonitorGroups}
           prunedGroupIds={siteConfig.prunedMonitorGroupIds}
+          stats={siteConfig.monitorStats}
           loading={siteConfig.loading}
           onSave={siteConfig.handleSavePublicMonitor}
+          onRefresh={siteConfig.handleRefreshPublicMonitor}
         />
         <OperatorLogsTab value={tabValue} />
       </Paper>

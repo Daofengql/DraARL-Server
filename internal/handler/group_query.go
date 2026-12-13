@@ -3,6 +3,7 @@ package handler
 import (
 	"draarl/internal/common"
 	gormdb "draarl/internal/gormdb"
+	"draarl/internal/publicmonitor"
 	"draarl/internal/udphub"
 	"draarl/pkg/cache"
 	"fmt"
@@ -167,13 +168,33 @@ func getGroups(c *gin.Context, adminView bool) {
 		uniqueRows = append(uniqueRows, row)
 	}
 
+	var monitorAllowedSet map[int]struct{}
+	var monitorBoardsByGroup map[int][]gin.H
+	if adminView {
+		if monCfg, monErr := publicmonitor.LoadStoredConfig(c.Request.Context()); monErr == nil && monCfg != nil {
+			monitorAllowedSet = make(map[int]struct{}, len(monCfg.AllowedGroupIDs))
+			for _, gid := range monCfg.AllowedGroupIDs {
+				monitorAllowedSet[gid] = struct{}{}
+			}
+			monitorBoardsByGroup = make(map[int][]gin.H)
+			for _, b := range monCfg.Boards {
+				for _, gid := range b.GroupIDs {
+					monitorBoardsByGroup[gid] = append(monitorBoardsByGroup[gid], gin.H{
+						"id":   b.ID,
+						"name": b.Name,
+					})
+				}
+			}
+		}
+	}
+
 	resultItems := make([]gin.H, 0, len(uniqueRows))
 	for _, row := range uniqueRows {
 		// Ghost devices are session-only runtime entities and are therefore not
 		// represented by the SQL aggregate over devices. Add the de-duplicated
 		// live session count for this group to the physical-device count.
 		onlineCount := row.OnlineCount + udphub.GetOnlineGhostCountByGroup(row.ID)
-		resultItems = append(resultItems, gin.H{
+		item := gin.H{
 			"id":            row.ID,
 			"name":          row.Name,
 			"type":          row.Type,
@@ -187,7 +208,18 @@ func getGroups(c *gin.Context, adminView bool) {
 			"total_count":   row.TotalCount,
 			"create_time":   common.FormatAPITime(row.CreateTime),
 			"update_time":   common.FormatAPITime(row.UpdateTime),
-		})
+		}
+		if adminView {
+			_, isAllowed := monitorAllowedSet[row.ID]
+			isEligible := row.Type == groupTypePublic && row.Status == 1
+			boards := monitorBoardsByGroup[row.ID]
+			if !isEligible || !isAllowed || boards == nil {
+				boards = []gin.H{}
+			}
+			item["public_monitor_allowed"] = isEligible && isAllowed
+			item["public_monitor_boards"] = boards
+		}
+		resultItems = append(resultItems, item)
 	}
 
 	c.JSON(http.StatusOK, gin.H{

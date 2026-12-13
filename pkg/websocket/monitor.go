@@ -717,6 +717,16 @@ func (m *WSConnectionManager) disconnectMonitorConn(mc *MonitorConn, closeCode i
 // ReconcileMonitorConnections 根据最新配置和有效公开群组策略实时校验、裁剪或断开匿名监听连接。
 // 场景：管理员关闭总开关、缩减白名单/并发上限，或某公开群组被改为私有/停用/删除。
 func (m *WSConnectionManager) ReconcileMonitorConnections(policy publicmonitor.RuntimePolicy) {
+	m.reconcileMonitorConnections(policy, false)
+}
+
+// ReconcileAndNotifyMonitorConnections 在执行成员与容量裁剪的同时，向未发生当前看板群组变更的
+// 存续连接广播轻量 config_changed 通知，使看板增删、改名或跨看板调整能实时同步到所有大屏。
+func (m *WSConnectionManager) ReconcileAndNotifyMonitorConnections(policy publicmonitor.RuntimePolicy) {
+	m.reconcileMonitorConnections(policy, true)
+}
+
+func (m *WSConnectionManager) reconcileMonitorConnections(policy publicmonitor.RuntimePolicy, notifySurvivingMetadata bool) {
 	if m == nil {
 		return
 	}
@@ -738,6 +748,7 @@ func (m *WSConnectionManager) ReconcileMonitorConnections(policy publicmonitor.R
 
 	var toClose []closeTask
 	var toNotify []updateTask
+	var toNotifyMetadata []*MonitorConn
 
 	m.monitor.mu.Lock()
 	if !policy.Enabled || len(policy.Boards) == 0 {
@@ -773,6 +784,7 @@ func (m *WSConnectionManager) ReconcileMonitorConnections(policy publicmonitor.R
 		boardMap[b.ID] = b
 	}
 
+	var updatedConnIDs map[string]struct{}
 	// 1. 先移除当前 board 已被删除或变空的连接，并同步仍在有效 board 中但群组集合发生变化的连接。
 	for _, mc := range m.monitor.conns {
 		if mc == nil {
@@ -803,6 +815,10 @@ func (m *WSConnectionManager) ReconcileMonitorConnections(policy publicmonitor.R
 				}
 				m.monitor.groupIndex[gid][mc.ID] = mc
 			}
+			if updatedConnIDs == nil {
+				updatedConnIDs = make(map[string]struct{})
+			}
+			updatedConnIDs[mc.ID] = struct{}{}
 			toNotify = append(toNotify, updateTask{
 				conn:     mc,
 				boardID:  board.ID,
@@ -845,6 +861,19 @@ func (m *WSConnectionManager) ReconcileMonitorConnections(policy publicmonitor.R
 			}
 		}
 	}
+
+	if notifySurvivingMetadata && len(m.monitor.conns) > 0 {
+		toNotifyMetadata = make([]*MonitorConn, 0, len(m.monitor.conns))
+		for _, mc := range m.monitor.conns {
+			if mc == nil || mc.unregistered.Load() {
+				continue
+			}
+			if _, alreadyUpdated := updatedConnIDs[mc.ID]; alreadyUpdated {
+				continue
+			}
+			toNotifyMetadata = append(toNotifyMetadata, mc)
+		}
+	}
 	m.monitor.mu.Unlock()
 
 	for _, task := range toClose {
@@ -879,6 +908,18 @@ func (m *WSConnectionManager) ReconcileMonitorConnections(policy publicmonitor.R
 			}
 			if !task.conn.pushControlShared(payload) {
 				slog.Warn("monitor websocket board_updated queue failed", "monitor_id", task.conn.ID)
+			}
+		}
+	}
+	if len(toNotifyMetadata) > 0 {
+		configPayload := newSharedWritePayload([]byte(`{"type":"config_changed"}`))
+		defer configPayload.release()
+		for _, mc := range toNotifyMetadata {
+			if mc.unregistered.Load() {
+				continue
+			}
+			if !mc.pushControlShared(configPayload) {
+				slog.Warn("monitor websocket config_changed queue failed", "monitor_id", mc.ID)
 			}
 		}
 	}

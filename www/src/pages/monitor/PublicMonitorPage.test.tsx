@@ -370,4 +370,59 @@ describe('PublicMonitorPage', () => {
     })
     expect(screen.queryByTestId('monitor-activate-audio')).not.toBeInTheDocument()
   })
+
+  it('opens requested ?board= from URL query and manages screen wake lock during fullscreen', async () => {
+    const releaseMock = vi.fn(async () => {})
+    const requestWakeLockMock = vi.fn(async () => ({ release: releaseMock }))
+    const originalDesc = Object.getOwnPropertyDescriptor(navigator, 'wakeLock')
+    Object.defineProperty(navigator, 'wakeLock', {
+      configurable: true,
+      value: { request: requestWakeLockMock },
+    })
+
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        code: 200,
+        data: {
+          enabled: true,
+          boards: [
+            { id: 'board-1', name: '重点值守', groups: [{ id: 999, name: '全网互联', linked_source_group_ids: [] }] },
+            { id: 'board-2', name: '华东专网', groups: [{ id: 1010, name: '华东中继', linked_source_group_ids: [] }] },
+          ],
+        },
+      }),
+    })))
+
+    try {
+      render(
+        <ThemeProvider theme={createBlueprintTheme('dark')}>
+          <MemoryRouter initialEntries={['/monitor?board=board-2']}>
+            <PublicMonitorPage />
+          </MemoryRouter>
+        </ThemeProvider>,
+      )
+
+      expect(await screen.findByText('#1010 · 华东中继')).toBeInTheDocument()
+      expect(PageMockWebSocket.instances[0].url).toContain('board_id=board-2')
+
+      // Enter fullscreen -> acquires wake lock; exit fullscreen -> releases wake lock
+      fireEvent.click(screen.getByRole('button', { name: '进入全屏大屏模式' }))
+      await waitFor(() => {
+        expect(requestWakeLockMock).toHaveBeenCalledWith('screen')
+      })
+
+      fireEvent.click(screen.getByRole('button', { name: '退出全屏大屏模式' }))
+      await waitFor(() => {
+        expect(releaseMock).toHaveBeenCalled()
+      })
+    } finally {
+      if (originalDesc) {
+        Object.defineProperty(navigator, 'wakeLock', originalDesc)
+      } else {
+        delete (navigator as unknown as Record<string, unknown>).wakeLock
+      }
+    }
+  })
 })

@@ -224,9 +224,6 @@ func ValidateAndNormalize(input gormdb.PublicMonitorConfig, eligibleGroups map[i
 			seenGroupIDs[groupID] = struct{}{}
 			boardGroupIDs = append(boardGroupIDs, groupID)
 		}
-		if len(boardGroupIDs) == 0 {
-			return gormdb.PublicMonitorConfig{}, fmt.Errorf("二次分组「%s」至少需要包含 1 个群组", name)
-		}
 		if len(boardGroupIDs) > input.MaxGroupsPerBoard {
 			return gormdb.PublicMonitorConfig{}, fmt.Errorf("二次分组「%s」包含 %d 个群组，超过单分组上限 %d", name, len(boardGroupIDs), input.MaxGroupsPerBoard)
 		}
@@ -238,12 +235,23 @@ func ValidateAndNormalize(input gormdb.PublicMonitorConfig, eligibleGroups map[i
 		})
 	}
 
+	hasPopulatedBoard := false
+	for _, b := range boards {
+		if len(b.GroupIDs) > 0 {
+			hasPopulatedBoard = true
+			break
+		}
+	}
+
 	if input.Enabled {
 		if len(allowedGroupIDs) == 0 {
 			return gormdb.PublicMonitorConfig{}, errors.New("开启公共实时监听大屏前请至少选择一个公开群组")
 		}
 		if len(boards) == 0 {
 			return gormdb.PublicMonitorConfig{}, errors.New("开启公共实时监听大屏前请至少创建一个二次分组看板")
+		}
+		if !hasPopulatedBoard {
+			return gormdb.PublicMonitorConfig{}, errors.New("开启公共实时监听大屏前请至少为其中一个看板分配 1 个公开群组")
 		}
 	}
 
@@ -255,6 +263,197 @@ func ValidateAndNormalize(input gormdb.PublicMonitorConfig, eligibleGroups map[i
 		MaxConnectionsPerIP: input.MaxConnectionsPerIP,
 		MaxGroupsPerBoard:   input.MaxGroupsPerBoard,
 	}, nil
+}
+
+// UpdateGroupMonitorMembership 更新单个公开群组在公共实时监听大屏中的白名单资格及看板归属。
+// 先自动剔除已失效的历史群组，防止其他旧组阻塞本次单组变更；最终仍走 ValidateAndNormalize 确保全量一致。
+func UpdateGroupMonitorMembership(
+	current *gormdb.PublicMonitorConfig,
+	groupID int,
+	allowed bool,
+	targetBoardIDs []string,
+	eligibleGroups map[int]*gormdb.Group,
+) (gormdb.PublicMonitorConfig, []string, error) {
+	if groupID <= 0 {
+		return gormdb.PublicMonitorConfig{}, nil, errors.New("无效的群组 ID")
+	}
+	base, _ := PruneIneligibleConfig(current, eligibleGroups)
+
+	if !allowed {
+		nextAllowed := make([]int, 0, len(base.AllowedGroupIDs))
+		for _, id := range base.AllowedGroupIDs {
+			if id != groupID {
+				nextAllowed = append(nextAllowed, id)
+			}
+		}
+		nextBoards := make([]gormdb.PublicMonitorGroupBoard, 0, len(base.Boards))
+		for _, board := range base.Boards {
+			nextGroupIDs := make([]int, 0, len(board.GroupIDs))
+			for _, id := range board.GroupIDs {
+				if id != groupID {
+					nextGroupIDs = append(nextGroupIDs, id)
+				}
+			}
+			nextBoards = append(nextBoards, gormdb.PublicMonitorGroupBoard{
+				ID:       board.ID,
+				Name:     board.Name,
+				GroupIDs: nextGroupIDs,
+			})
+		}
+		base.AllowedGroupIDs = nextAllowed
+		base.Boards = nextBoards
+
+		if base.Enabled {
+			hasPopulated := false
+			for _, b := range base.Boards {
+				if len(b.GroupIDs) > 0 {
+					hasPopulated = true
+					break
+				}
+			}
+			if len(base.AllowedGroupIDs) == 0 || !hasPopulated {
+				return gormdb.PublicMonitorConfig{}, nil, errors.New("公共实时监听大屏当前已开启，不能移除最后一个可用频道；请先在「站点配置 → 公共大屏」关闭总开关")
+			}
+		}
+
+		normalized, err := ValidateAndNormalize(base, eligibleGroups)
+		return normalized, []string{}, err
+	}
+
+	group, ok := eligibleGroups[groupID]
+	if !ok || !IsEligiblePublicGroup(group) {
+		return gormdb.PublicMonitorConfig{}, nil, fmt.Errorf("群组 #%d 不是已启用的公开实体群组，禁止加入公共监听大屏", groupID)
+	}
+
+	if !containsInt(base.AllowedGroupIDs, groupID) {
+		base.AllowedGroupIDs = append(base.AllowedGroupIDs, groupID)
+	}
+
+	boardMap := make(map[string]gormdb.PublicMonitorGroupBoard, len(base.Boards))
+	for _, b := range base.Boards {
+		boardMap[b.ID] = b
+	}
+
+	selectedSet := make(map[string]struct{}, len(targetBoardIDs))
+	selectedOrdered := make([]string, 0, len(targetBoardIDs))
+	for _, rawID := range targetBoardIDs {
+		bid := strings.TrimSpace(rawID)
+		if bid == "" {
+			continue
+		}
+		if _, exists := boardMap[bid]; !exists {
+			return gormdb.PublicMonitorConfig{}, nil, fmt.Errorf("目标监听看板 %q 不存在，请刷新后重试", bid)
+		}
+		if _, dup := selectedSet[bid]; !dup {
+			selectedSet[bid] = struct{}{}
+			selectedOrdered = append(selectedOrdered, bid)
+		}
+	}
+
+	nextBoards := make([]gormdb.PublicMonitorGroupBoard, 0, len(base.Boards))
+	for _, board := range base.Boards {
+		_, wantInBoard := selectedSet[board.ID]
+		nextGroupIDs := make([]int, 0, len(board.GroupIDs)+1)
+		alreadyInBoard := false
+		for _, id := range board.GroupIDs {
+			if id == groupID {
+				alreadyInBoard = true
+				if wantInBoard {
+					nextGroupIDs = append(nextGroupIDs, id)
+				}
+				continue
+			}
+			nextGroupIDs = append(nextGroupIDs, id)
+		}
+		if wantInBoard && !alreadyInBoard {
+			if len(nextGroupIDs) >= base.MaxGroupsPerBoard {
+				return gormdb.PublicMonitorConfig{}, nil, fmt.Errorf("看板「%s」已达到频道数量上限（%d）", board.Name, base.MaxGroupsPerBoard)
+			}
+			nextGroupIDs = append(nextGroupIDs, groupID)
+		}
+		nextBoards = append(nextBoards, gormdb.PublicMonitorGroupBoard{
+			ID:       board.ID,
+			Name:     board.Name,
+			GroupIDs: nextGroupIDs,
+		})
+	}
+	base.Boards = nextBoards
+
+	normalized, err := ValidateAndNormalize(base, eligibleGroups)
+	if err != nil {
+		return gormdb.PublicMonitorConfig{}, nil, err
+	}
+	return normalized, selectedOrdered, nil
+}
+
+func containsInt(items []int, target int) bool {
+	for _, item := range items {
+		if item == target {
+			return true
+		}
+	}
+	return false
+}
+
+// RemoveGroupFromConfig removes a permanently deleted groupID from persisted
+// public monitor allowed_group_ids and all boards so deleted IDs do not linger
+// as stale warnings.
+func RemoveGroupFromConfig(current *gormdb.PublicMonitorConfig, groupID int) (gormdb.PublicMonitorConfig, bool) {
+	return RemoveGroupsFromConfig(current, []int{groupID})
+}
+
+// RemoveGroupsFromConfig removes permanently deleted groupIDs from persisted
+// public monitor allowed_group_ids and all boards in a single pass.
+func RemoveGroupsFromConfig(current *gormdb.PublicMonitorConfig, groupIDs []int) (gormdb.PublicMonitorConfig, bool) {
+	effective := gormdb.DefaultPublicMonitorConfig()
+	if current != nil {
+		*effective = *current
+	}
+	removeSet := make(map[int]struct{}, len(groupIDs))
+	for _, id := range groupIDs {
+		if id > 0 {
+			removeSet[id] = struct{}{}
+		}
+	}
+	if len(removeSet) == 0 {
+		return *effective, false
+	}
+
+	changed := false
+	nextAllowed := make([]int, 0, len(effective.AllowedGroupIDs))
+	for _, id := range effective.AllowedGroupIDs {
+		if _, remove := removeSet[id]; remove {
+			changed = true
+			continue
+		}
+		nextAllowed = append(nextAllowed, id)
+	}
+
+	nextBoards := make([]gormdb.PublicMonitorGroupBoard, 0, len(effective.Boards))
+	for _, board := range effective.Boards {
+		nextGroupIDs := make([]int, 0, len(board.GroupIDs))
+		for _, id := range board.GroupIDs {
+			if _, remove := removeSet[id]; remove {
+				changed = true
+				continue
+			}
+			nextGroupIDs = append(nextGroupIDs, id)
+		}
+		nextBoards = append(nextBoards, gormdb.PublicMonitorGroupBoard{
+			ID:       board.ID,
+			Name:     board.Name,
+			GroupIDs: nextGroupIDs,
+		})
+	}
+
+	return gormdb.PublicMonitorConfig{
+		Enabled:             effective.Enabled,
+		AllowedGroupIDs:     nextAllowed,
+		Boards:              nextBoards,
+		MaxConnections:      effective.MaxConnections,
+		MaxConnectionsPerIP: effective.MaxConnectionsPerIP,
+		MaxGroupsPerBoard:   effective.MaxGroupsPerBoard,
+	}, changed
 }
 
 // PruneIneligibleConfig 清理已保存配置中因群组被删除、停用或改为私有而失效的群组 ID，

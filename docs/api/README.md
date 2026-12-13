@@ -19,12 +19,13 @@
 12. [11-错误码与状态码](./11-错误码与状态码.md)
 13. [12-客户端资源分发](./12-客户端资源分发.md)
 14. [13-群组自动播报](./13-群组自动播报.md)
+15. [14-公共实时监听接口](./14-公共实时监听接口.md)
 
 ## 说明
 
 - 本文档优先使用“推荐新路径”，同时标注兼容旧路径。
 - 接口统一返回 `code/message/data`，但少量历史接口（AT 控制）返回业务码 `20000/20001`。
-- WebSocket 鉴权使用 `HttpOnly Cookie(ws_token)`，不支持 URL 透传 token。
+- WebSocket 鉴权使用 `HttpOnly Cookie(ws_token)`，不支持 URL 透传 token；第三方匿名只读收听可通过公共接口 `/api/public/monitor/config` + `/ws/monitor` 接入，详见 [14-公共实时监听接口](./14-公共实时监听接口.md)。
 - 收发控制（`disable_send`/`disable_recv`）是设备级状态，由 `devices` 表统一维护；设备所有者/管理员使用 `PUT /api/devices/:id`，当前群主/管理员可使用群组设备收发控制接口。
 - 群组不提供设备准入白名单或永久封禁；群主的临时收发控制在设备切换群组后仍然生效，设备所有者可自行恢复。
 - 频道历史使用 `/api/groups/:id/messages` 的不透明游标；`/api/comm-records` 是本人发信/审计视图，不能替代频道历史。

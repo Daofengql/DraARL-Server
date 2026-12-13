@@ -11,7 +11,7 @@ import {
   saveSystemInfo,
 } from './api'
 import { createDefaultSiteConfigs } from './types'
-import type { PublicMonitorGroupOption, SiteMessage } from './types'
+import type { PublicMonitorAdminStats, PublicMonitorGroupOption, SiteMessage } from './types'
 import { validateAccessDiscovery, validateAPRS, validateCommSettings, validatePublicMonitor } from './validation'
 import { getErrorMessage } from '../../utils/errorMessage'
 
@@ -26,6 +26,7 @@ export function useSiteConfig() {
   const [publicMonitor, setPublicMonitor] = useState(defaults.publicMonitor)
   const [availableMonitorGroups, setAvailableMonitorGroups] = useState<PublicMonitorGroupOption[]>([])
   const [prunedMonitorGroupIds, setPrunedMonitorGroupIds] = useState<number[]>([])
+  const [monitorStats, setMonitorStats] = useState<PublicMonitorAdminStats>({ active_connections: 0, uplink_rejected_total: 0 })
   const [message, setMessage] = useState<SiteMessage | null>(null)
   const [loading, setLoading] = useState(false)
   const messageTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -55,6 +56,7 @@ export function useSiteConfig() {
       setPublicMonitor(monitorAdmin.config)
       setAvailableMonitorGroups(monitorAdmin.available_groups)
       setPrunedMonitorGroupIds(monitorAdmin.pruned_group_ids ?? [])
+      setMonitorStats(monitorAdmin.stats ?? { active_connections: 0, uplink_rejected_total: 0 })
     } catch (error) {
       console.error('Failed to load configs:', error)
       showMessage('error', '加载配置失败')
@@ -128,6 +130,7 @@ export function useSiteConfig() {
           setPublicMonitor(saved.config)
           setAvailableMonitorGroups(saved.available_groups)
           setPrunedMonitorGroupIds(saved.pruned_group_ids ?? [])
+          if (saved.stats) setMonitorStats(saved.stats)
         }
       },
       '公共大屏配置保存成功',
@@ -136,6 +139,18 @@ export function useSiteConfig() {
     )
   }
 
+  const handleRefreshPublicMonitor = useCallback(async () => {
+    try {
+      const monitorAdmin = await getPublicMonitorAdminConfig()
+      setPublicMonitor(monitorAdmin.config)
+      setAvailableMonitorGroups(monitorAdmin.available_groups)
+      setPrunedMonitorGroupIds(monitorAdmin.pruned_group_ids ?? [])
+      setMonitorStats(monitorAdmin.stats ?? { active_connections: 0, uplink_rejected_total: 0 })
+    } catch (error) {
+      showMessage('error', getErrorMessage(error, '刷新公共大屏状态失败'))
+    }
+  }, [showMessage])
+
   return {
     systemInfo, setSystemInfo,
     accessDiscovery, setAccessDiscovery,
@@ -143,11 +158,11 @@ export function useSiteConfig() {
     commSettings, setCommSettings,
     registration, setRegistration,
     smtp, setSMTP,
-    publicMonitor, setPublicMonitor, availableMonitorGroups, prunedMonitorGroupIds,
+    publicMonitor, setPublicMonitor, availableMonitorGroups, prunedMonitorGroupIds, monitorStats,
     message, setMessage, showMessage,
     loading, loadConfigs,
     handleSaveSystemInfo, handleSaveAccessDiscovery, handleSaveAPRS,
     handleSaveCommSettings, handleSaveRegistration, handleSaveSMTP,
-    handleSavePublicMonitor,
+    handleSavePublicMonitor, handleRefreshPublicMonitor,
   }
 }

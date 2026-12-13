@@ -540,6 +540,10 @@ func DeleteUser(c *gin.Context) {
 	}
 	udphub.RefreshGroupCache()
 	udphub.RefreshGroupLinkCache()
+	if len(cascadeResult.OwnedGroupIDs) > 0 {
+		removeDeletedGroupsFromPublicMonitor(c.Request.Context(), cascadeResult.OwnedGroupIDs)
+		reconcilePublicMonitorConnections(c.Request.Context())
+	}
 	for _, device := range cascadeResult.MovedDevices {
 		routesync.PublishDevice(device.ID)
 	}

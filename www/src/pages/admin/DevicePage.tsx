@@ -1,5 +1,5 @@
 import { getErrorMessage } from '../../utils/errorMessage'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import {
   Box,
   Paper,
@@ -38,13 +38,17 @@ const GROUP_TYPE_PRIVATE = 2
 
 export function AdminDevicePage() {
   const [devices, setDevices] = useState<Device[]>([])
+  const [total, setTotal] = useState(0)
   const [groups, setGroups] = useState<Group[]>([])
   const [users, setUsers] = useState<User[]>([])
   const [page, setPage] = useState(0)
   const [rowsPerPage, setRowsPerPage] = useState(10)
   const [searchKeyword, setSearchKeyword] = useState('')
+  const [appliedKeyword, setAppliedKeyword] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const prevSearchKeywordRef = useRef('')
+  const searchTimerRef = useRef<number | null>(null)
 
   // 切换群组对话框状态
   const [switchDialogOpen, setSwitchDialogOpen] = useState(false)
@@ -65,29 +69,61 @@ export function AdminDevicePage() {
   const [paramDialogOpen, setParamDialogOpen] = useState(false)
   const [paramDevice, setParamDevice] = useState<Device | null>(null)
 
-  // Reference data is loaded once; searches and mutations refresh explicitly.
-  useEffect(() => {
-    loadDevices()
-    loadGroups()
-    loadUsers()
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
-
-  const loadDevices = async () => {
+  const loadDevices = useCallback(async () => {
     setLoading(true)
+    setError('')
     try {
       const result = await deviceService.getList({
         page: page + 1,
         page_size: rowsPerPage,
-        keyword: searchKeyword || undefined,
+        keyword: appliedKeyword || undefined,
       })
+      if (result.items.length === 0 && page > 0 && result.total > 0) {
+        const lastPage = Math.max(0, Math.ceil(result.total / rowsPerPage) - 1)
+        if (lastPage !== page) {
+          setPage(lastPage)
+          return
+        }
+      }
       setDevices(result.items)
+      setTotal(result.total)
     } catch (err) {
       console.error('Failed to load devices:', err)
       setError('获取设备列表失败')
     } finally {
       setLoading(false)
     }
-  }
+  }, [page, rowsPerPage, appliedKeyword])
+
+  // Reference data is loaded once on mount; paginated device list tracks page/size/search.
+  useEffect(() => {
+    void loadGroups()
+    void loadUsers()
+  }, [])
+
+  useEffect(() => {
+    void loadDevices()
+  }, [loadDevices])
+
+  useEffect(() => {
+    const nextKeyword = searchKeyword.trim()
+    if (prevSearchKeywordRef.current === nextKeyword) {
+      return
+    }
+    const delay = nextKeyword === '' ? 0 : 400
+    searchTimerRef.current = window.setTimeout(() => {
+      searchTimerRef.current = null
+      prevSearchKeywordRef.current = nextKeyword
+      setPage(0)
+      setAppliedKeyword(nextKeyword)
+    }, delay)
+    return () => {
+      if (searchTimerRef.current !== null) {
+        window.clearTimeout(searchTimerRef.current)
+        searchTimerRef.current = null
+      }
+    }
+  }, [searchKeyword])
 
   const loadGroups = async () => {
     try {
@@ -201,8 +237,18 @@ export function AdminDevicePage() {
   }
 
   const handleSearch = () => {
+    if (searchTimerRef.current !== null) {
+      window.clearTimeout(searchTimerRef.current)
+      searchTimerRef.current = null
+    }
+    const nextKeyword = searchKeyword.trim()
+    prevSearchKeywordRef.current = nextKeyword
+    if (nextKeyword === appliedKeyword && page === 0) {
+      void loadDevices()
+      return
+    }
     setPage(0)
-    loadDevices()
+    setAppliedKeyword(nextKeyword)
   }
 
   // 获取群组信息
@@ -359,7 +405,7 @@ export function AdminDevicePage() {
         </Table>
         <TablePagination
           component="div"
-          count={-1}
+          count={total}
           page={page}
           onPageChange={(_, newPage) => setPage(newPage)}
           rowsPerPage={rowsPerPage}
@@ -368,7 +414,7 @@ export function AdminDevicePage() {
             setPage(0)
           }}
           labelRowsPerPage="每页行数"
-          labelDisplayedRows={({ from, to }) => `${from}-${to}`}
+          labelDisplayedRows={({ from, to, count }) => `${from}-${to} / 共 ${count} 条`}
         />
       </TableContainer>
 

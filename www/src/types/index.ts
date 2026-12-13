@@ -97,6 +97,11 @@ export interface DeviceQTH {
 }
 
 // 群组相关类型
+export interface PublicMonitorBoardSummary {
+  id: string
+  name: string
+}
+
 export interface Group {
   id: number
   name: string
@@ -123,6 +128,8 @@ export interface Group {
   update_time?: string
   updated_at?: string // 前端兼容字段
   enabled_broadcast_schedule_count?: number
+  public_monitor_allowed?: boolean
+  public_monitor_boards?: PublicMonitorBoardSummary[]
 }
 
 // 群组互联关联类型

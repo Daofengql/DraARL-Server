@@ -104,6 +104,19 @@ test('normalizes and validates public monitor configuration rules', () => {
   }
   assert.equal(validatePublicMonitor(valid), null)
 
+  // Draft empty board is permitted alongside at least one populated board, while all-empty enabled boards fail
+  assert.equal(validatePublicMonitor({
+    ...valid,
+    boards: [
+      { id: 'main', name: '重点值守', group_ids: [999, 1001] },
+      { id: 'draft', name: '待分配看板', group_ids: [] },
+    ],
+  }), null)
+  assert.ok(validatePublicMonitor({
+    ...valid,
+    boards: [{ id: 'draft', name: '全空看板', group_ids: [] }],
+  }))
+
   // Rejects board group not in whitelist
   assert.ok(validatePublicMonitor({
     ...valid,

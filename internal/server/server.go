@@ -417,6 +417,7 @@ func (s *Server) setupRoutes() {
 			// 公共实时监听大屏配置（需要管理员权限）
 			admin.GET("/config/public-monitor", siteConfigHandler.GetPublicMonitorConfig)
 			admin.PUT("/config/public-monitor", siteConfigHandler.UpdatePublicMonitorConfig)
+			admin.PUT("/admin/groups/:id/public-monitor", siteConfigHandler.UpdateGroupPublicMonitor)
 
 			// 资源管理（需要管理员权限）
 			assetHandler := handler.NewAssetHandler()

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import {
   Box,
   Paper,
@@ -24,22 +24,37 @@ import {
   MenuItem,
   Typography,
   Switch,
+  Chip,
+  Divider,
 } from '@mui/material'
 import Add from '@mui/icons-material/Add'
 import Edit from '@mui/icons-material/Edit'
 import Delete from '@mui/icons-material/Delete'
+import GraphicEq from '@mui/icons-material/GraphicEq'
 import Person from '@mui/icons-material/Person'
 import SettingsInputAntenna from '@mui/icons-material/SettingsInputAntenna'
 import ManageAccounts from '@mui/icons-material/ManageAccounts'
 import Campaign from '@mui/icons-material/Campaign'
 import { groupService } from '../../services/group'
 import { userService } from '../../services'
+import { getPublicMonitorAdminConfig } from '../settings/api'
+import type { PublicMonitorConfig } from '../settings/types'
 import type { Group, User } from '../../types'
+import { getErrorMessage } from '../../utils/errorMessage'
 import { UserDetailPopover } from '../../components/UserDetailPopover'
 import { ConfirmDialog } from '../../components/common/ConfirmDialog'
 import { PageHeader } from '../../components/common/PageHeader'
 import { SearchBar } from '../../components/common/SearchBar'
-import { BroadcastManagementDialog, GroupDeviceManagementDialog, GroupMemberManagementDialog, GroupTypeIcon, GROUP_TYPE_PUBLIC, GROUP_TYPE_PRIVATE } from '../../components/groups'
+import {
+  BroadcastManagementDialog,
+  GroupDeviceManagementDialog,
+  GroupMemberManagementDialog,
+  GroupPublicMonitorDialog,
+  GroupPublicMonitorFields,
+  GroupTypeIcon,
+  GROUP_TYPE_PUBLIC,
+  GROUP_TYPE_PRIVATE,
+} from '../../components/groups'
 
 export function AdminGroupPage() {
   const [groups, setGroups] = useState<Group[]>([])
@@ -56,6 +71,18 @@ export function AdminGroupPage() {
   const [managedGroup, setManagedGroup] = useState<Group | null>(null)
   const [managedMembersGroup, setManagedMembersGroup] = useState<Group | null>(null)
   const [broadcastGroup, setBroadcastGroup] = useState<Group | null>(null)
+  const [monitorDialogGroup, setMonitorDialogGroup] = useState<Group | null>(null)
+
+  // 添加/编辑弹窗内嵌公共大屏配置状态
+  const [dialogError, setDialogError] = useState<string | null>(null)
+  const [savingGroup, setSavingGroup] = useState(false)
+  const [monitorConfig, setMonitorConfig] = useState<PublicMonitorConfig | null>(null)
+  const [monitorLoading, setMonitorLoading] = useState(false)
+  const [monitorConfigError, setMonitorConfigError] = useState<string | null>(null)
+  const [monitorAllowed, setMonitorAllowed] = useState(false)
+  const [monitorBoardIds, setMonitorBoardIds] = useState<string[]>([])
+  const [initialMonitorAllowed, setInitialMonitorAllowed] = useState(false)
+  const [initialMonitorBoardIds, setInitialMonitorBoardIds] = useState<string[]>([])
 
   // 用户详情弹窗状态
   const [userDetailAnchorEl, setUserDetailAnchorEl] = useState<HTMLElement | null>(null)
@@ -132,6 +159,9 @@ export function AdminGroupPage() {
     setSelectedUser(null)
   }
 
+  const prevSearchKeywordRef = useRef(searchKeyword)
+  const searchTimerRef = useRef<number | null>(null)
+
   // Reference data is loaded once; group keyword changes are handled by the debounced effect below.
   useEffect(() => {
     fetchGroups()
@@ -148,18 +178,62 @@ export function AdminGroupPage() {
   }
 
   useEffect(() => {
-    const timeoutId = setTimeout(() => {
+    if (prevSearchKeywordRef.current === searchKeyword) {
+      return
+    }
+    searchTimerRef.current = window.setTimeout(() => {
+      searchTimerRef.current = null
+      prevSearchKeywordRef.current = searchKeyword
       fetchGroups()
     }, 500)
-    return () => clearTimeout(timeoutId)
+    return () => {
+      if (searchTimerRef.current !== null) {
+        window.clearTimeout(searchTimerRef.current)
+        searchTimerRef.current = null
+      }
+    }
   }, [searchKeyword]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleSearch = () => {
+    if (searchTimerRef.current !== null) {
+      window.clearTimeout(searchTimerRef.current)
+      searchTimerRef.current = null
+    }
+    prevSearchKeywordRef.current = searchKeyword
     fetchGroups()
+  }
+
+  const loadMonitorMetaForDialog = async (targetGroup?: Group | null) => {
+    setMonitorLoading(true)
+    setMonitorConfigError(null)
+    try {
+      const res = await getPublicMonitorAdminConfig()
+      setMonitorConfig(res.config)
+      if (targetGroup) {
+        const isAllowed = res.config.allowed_group_ids.includes(targetGroup.id)
+        const boardsForGroup = isAllowed
+          ? res.config.boards.filter((b) => b.group_ids.includes(targetGroup.id)).map((b) => b.id)
+          : []
+        setMonitorAllowed(isAllowed)
+        setMonitorBoardIds(boardsForGroup)
+        setInitialMonitorAllowed(isAllowed)
+        setInitialMonitorBoardIds(boardsForGroup)
+      } else {
+        setMonitorAllowed(false)
+        setMonitorBoardIds([])
+        setInitialMonitorAllowed(false)
+        setInitialMonitorBoardIds([])
+      }
+    } catch (err) {
+      setMonitorConfigError(getErrorMessage(err, '读取公共监听大屏配置失败'))
+    } finally {
+      setMonitorLoading(false)
+    }
   }
 
   const handleOpenAdd = () => {
     setEditingGroup(null)
+    setDialogError(null)
     setFormData({
       name: '',
       type: 1,
@@ -167,11 +241,17 @@ export function AdminGroupPage() {
       note: '',
       status: 1,
     })
+    setMonitorAllowed(false)
+    setMonitorBoardIds([])
+    setInitialMonitorAllowed(false)
+    setInitialMonitorBoardIds([])
     setDialogOpen(true)
+    void loadMonitorMetaForDialog(null)
   }
 
   const handleOpenEdit = (group: Group) => {
     setEditingGroup(group)
+    setDialogError(null)
     setFormData({
       name: group.name,
       type: group.type,
@@ -179,7 +259,14 @@ export function AdminGroupPage() {
       note: group.note || '',
       status: group.status ?? 1,
     })
+    const cachedAllowed = Boolean(group.public_monitor_allowed)
+    const cachedBoards = cachedAllowed ? (group.public_monitor_boards || []).map((b) => b.id) : []
+    setMonitorAllowed(cachedAllowed)
+    setMonitorBoardIds(cachedBoards)
+    setInitialMonitorAllowed(cachedAllowed)
+    setInitialMonitorBoardIds(cachedBoards)
     setDialogOpen(true)
+    void loadMonitorMetaForDialog(group)
   }
 
   const handleOpenDelete = (group: Group) => {
@@ -188,16 +275,54 @@ export function AdminGroupPage() {
   }
 
   const handleSave = async () => {
+    const boardsSame = (a: string[], b: string[]) => {
+      if (a.length !== b.length) return false
+      const sa = [...a].sort()
+      const sb = [...b].sort()
+      return sa.every((val, idx) => val === sb[idx])
+    }
+
+    setSavingGroup(true)
+    setDialogError(null)
+    let groupSaved = false
     try {
+      let targetGroupId: number
       if (editingGroup) {
         await groupService.update(editingGroup.id, formData)
+        targetGroupId = editingGroup.id
       } else {
-        await groupService.create(formData)
+        const created = await groupService.create(formData)
+        targetGroupId = created.id
       }
+      groupSaved = true
+
+      const targetStatus = editingGroup ? formData.status : 1
+      const monitorChanged =
+        monitorAllowed !== initialMonitorAllowed ||
+        (monitorAllowed && !boardsSame(monitorBoardIds, initialMonitorBoardIds))
+      const shouldSyncMonitor =
+        formData.type === GROUP_TYPE_PUBLIC &&
+        targetStatus === 1 &&
+        targetGroupId > 0 &&
+        !monitorConfigError &&
+        (editingGroup ? monitorChanged : monitorAllowed)
+
+      if (shouldSyncMonitor) {
+        await groupService.updatePublicMonitor(targetGroupId, {
+          allowed: monitorAllowed,
+          board_ids: monitorAllowed ? monitorBoardIds : [],
+        })
+      }
+
       setDialogOpen(false)
-      fetchGroups()
-    } catch {
-      setError(editingGroup ? '更新群组失败' : '创建群组失败')
+      void fetchGroups()
+    } catch (err) {
+      if (groupSaved) {
+        void fetchGroups()
+      }
+      setDialogError(getErrorMessage(err, editingGroup ? '更新群组失败' : '创建群组失败'))
+    } finally {
+      setSavingGroup(false)
     }
   }
 
@@ -248,7 +373,56 @@ export function AdminGroupPage() {
   }
 
   // 渲染群组表格行
-  const renderGroupRow = (group: Group) => {
+  const renderPublicMonitorCell = (group: Group) => {
+    if (group.status !== 1) {
+      return <Chip size="small" variant="outlined" label="已停用" disabled />
+    }
+    if (group.public_monitor_allowed) {
+      const boards = group.public_monitor_boards || []
+      if (boards.length > 0) {
+        return (
+          <Tooltip title={`已接入公共大屏：${boards.map((b) => b.name).join('、')}（点击修改）`}>
+            <Chip
+              size="small"
+              color="primary"
+              variant="outlined"
+              icon={<GraphicEq />}
+              label={boards.length === 1 ? boards[0].name : `${boards[0].name} +${boards.length - 1}`}
+              onClick={() => setMonitorDialogGroup(group)}
+              data-testid={`group-monitor-chip-${group.id}`}
+            />
+          </Tooltip>
+        )
+      }
+      return (
+        <Tooltip title="已允许接入公共大屏，但尚未分配看板（点击选择看板）">
+          <Chip
+            size="small"
+            color="warning"
+            variant="outlined"
+            icon={<GraphicEq />}
+            label="未分配看板"
+            onClick={() => setMonitorDialogGroup(group)}
+            data-testid={`group-monitor-chip-${group.id}`}
+          />
+        </Tooltip>
+      )
+    }
+    return (
+      <Tooltip title="点击配置是否接入公共实时监听大屏">
+        <Chip
+          size="small"
+          variant="outlined"
+          label="未接入"
+          onClick={() => setMonitorDialogGroup(group)}
+          data-testid={`group-monitor-chip-${group.id}`}
+          sx={{ color: 'text.secondary' }}
+        />
+      </Tooltip>
+    )
+  }
+
+  const renderGroupRow = (group: Group, showPublicMonitorColumn: boolean) => {
     const devCount = group.total_count || (group.devlist ? group.devlist.split(',').filter(Boolean).length : 0)
 
     return (
@@ -292,12 +466,13 @@ export function AdminGroupPage() {
           </Stack>
         </TableCell>
         <TableCell>{renderStatusSwitch(group)}</TableCell>
+        {showPublicMonitorColumn && <TableCell>{renderPublicMonitorCell(group)}</TableCell>}
         <TableCell>
           <Typography sx={{ maxWidth: 150, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {group.note || '-'}
           </Typography>
         </TableCell>
-        <TableCell align="right" width={120}>
+        <TableCell align="right" width={155} sx={{ whiteSpace: 'nowrap' }}>
           {!group.is_virtual && (
             <Tooltip title="自动播报">
               <IconButton size="small" onClick={() => setBroadcastGroup(group)}><Campaign fontSize="small" /></IconButton>
@@ -377,17 +552,18 @@ export function AdminGroupPage() {
                 <TableCell width={100}>拥有者</TableCell>
                 <TableCell width={120}>设备数量</TableCell>
                 <TableCell width={100}>状态</TableCell>
+                <TableCell width={160}>公共大屏</TableCell>
                 <TableCell>备注</TableCell>
-                <TableCell align="right" width={120}>操作</TableCell>
+                <TableCell align="right" width={155}>操作</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
               {loading ? (
-                <TableRow><TableCell colSpan={7} align="center">加载中...</TableCell></TableRow>
+                <TableRow><TableCell colSpan={8} align="center">加载中...</TableCell></TableRow>
               ) : publicGroups.length === 0 ? (
-                <TableRow><TableCell colSpan={7} align="center">暂无公开群组</TableCell></TableRow>
+                <TableRow><TableCell colSpan={8} align="center">暂无公开群组</TableCell></TableRow>
               ) : (
-                publicGroups.map(renderGroupRow)
+                publicGroups.map((group) => renderGroupRow(group, true))
               )}
             </TableBody>
           </Table>
@@ -413,7 +589,7 @@ export function AdminGroupPage() {
                 <TableCell width={120}>设备数量</TableCell>
                 <TableCell width={100}>状态</TableCell>
                 <TableCell>备注</TableCell>
-                <TableCell align="right" width={120}>操作</TableCell>
+                <TableCell align="right" width={155}>操作</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -422,7 +598,7 @@ export function AdminGroupPage() {
               ) : privateGroups.length === 0 ? (
                 <TableRow><TableCell colSpan={7} align="center">暂无私有群组</TableCell></TableRow>
               ) : (
-                privateGroups.map(renderGroupRow)
+                privateGroups.map((group) => renderGroupRow(group, false))
               )}
             </TableBody>
           </Table>
@@ -430,10 +606,17 @@ export function AdminGroupPage() {
       </Paper>
 
       {/* 添加/编辑对话框 */}
-      <Dialog open={dialogOpen} onClose={() => setDialogOpen(false)} maxWidth="sm" fullWidth>
-        <DialogTitle>{editingGroup ? '编辑群组' : '添加群组'}</DialogTitle>
+      <Dialog open={dialogOpen} onClose={savingGroup ? undefined : () => setDialogOpen(false)} maxWidth="sm" fullWidth>
+        <DialogTitle>
+          {editingGroup ? `编辑群组 · #${editingGroup.id} ${editingGroup.name}` : '添加群组'}
+        </DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
+            {dialogError && (
+              <Alert severity="error" onClose={() => setDialogError(null)}>
+                {dialogError}
+              </Alert>
+            )}
             <TextField
               label="群组名称"
               fullWidth
@@ -480,12 +663,32 @@ export function AdminGroupPage() {
               value={formData.note}
               onChange={(e) => setFormData({ ...formData, note: e.target.value })}
             />
+
+            <Divider />
+            <Box>
+              <Typography variant="subtitle2" fontWeight={600} sx={{ mb: 1 }}>
+                公共实时监听大屏
+              </Typography>
+              <GroupPublicMonitorFields
+                groupType={formData.type}
+                groupStatus={editingGroup ? formData.status : 1}
+                editingGroupId={editingGroup?.id}
+                monitorConfig={monitorConfig}
+                loadingConfig={monitorLoading}
+                configError={monitorConfigError}
+                allowed={monitorAllowed}
+                boardIds={monitorBoardIds}
+                disabled={savingGroup}
+                onAllowedChange={setMonitorAllowed}
+                onBoardIdsChange={setMonitorBoardIds}
+              />
+            </Box>
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setDialogOpen(false)}>取消</Button>
-          <Button onClick={handleSave} variant="contained">
-            保存
+          <Button onClick={() => setDialogOpen(false)} disabled={savingGroup}>取消</Button>
+          <Button onClick={() => void handleSave()} variant="contained" disabled={savingGroup}>
+            {savingGroup ? '保存中...' : '保存'}
           </Button>
         </DialogActions>
       </Dialog>
@@ -524,6 +727,13 @@ export function AdminGroupPage() {
         open={Boolean(broadcastGroup)}
         group={broadcastGroup}
         onClose={() => setBroadcastGroup(null)}
+      />
+
+      <GroupPublicMonitorDialog
+        open={Boolean(monitorDialogGroup)}
+        group={monitorDialogGroup}
+        onClose={() => setMonitorDialogGroup(null)}
+        onSaved={() => void fetchGroups()}
       />
 
       {/* 用户详情弹窗 */}

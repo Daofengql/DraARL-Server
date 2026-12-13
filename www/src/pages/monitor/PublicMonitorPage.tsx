@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link as RouterLink } from 'react-router-dom'
+import { Link as RouterLink, useSearchParams } from 'react-router-dom'
 import {
   Alert,
   Box,
@@ -96,7 +96,7 @@ interface ChannelCardProps {
   volume: number
   audioUnlocked: boolean
   txElapsedLabel: string | null
-  onActivateAudio: () => void
+  onActivateAudio: () => void | Promise<void>
   onToggleMute: (groupId: number) => void
   onVolumeChange: (groupId: number, volume: number) => void
   registerCanvas: (groupId: number, canvas: HTMLCanvasElement | null) => void
@@ -419,7 +419,7 @@ const MonitorChannelCard = memo(function MonitorChannelCard({
             size="small"
             variant="text"
             color="warning"
-            onClick={onActivateAudio}
+            onClick={() => void onActivateAudio()}
             sx={{ mt: -0.75, py: 0.15, px: 1, fontSize: '0.72rem', minWidth: 0 }}
           >
             正在接收语音 · 点击此处或页面任意位置开启声音
@@ -433,9 +433,14 @@ const MonitorChannelCard = memo(function MonitorChannelCard({
 export function PublicMonitorPage() {
   usePageTitle()
   const theme = useTheme()
+  const [searchParams, setSearchParams] = useSearchParams()
 
   const serviceRef = useRef<MonitorRadioService | null>(null)
   const loadGenRef = useRef(0)
+  const searchParamsRef = useRef(searchParams)
+  useEffect(() => {
+    searchParamsRef.current = searchParams
+  }, [searchParams])
 
   const [loading, setLoading] = useState(true)
   const [disabledMessage, setDisabledMessage] = useState<string | null>(null)
@@ -541,6 +546,36 @@ export function PublicMonitorPage() {
     [theme],
   )
 
+  const syncBoardQueryParam = useCallback(
+    (boardId: string) => {
+      if (!boardId) return
+      setSearchParams(
+        (prev) => {
+          if (prev.get('board') === boardId) return prev
+          const next = new URLSearchParams(prev)
+          next.set('board', boardId)
+          return next
+        },
+        { replace: true },
+      )
+    },
+    [setSearchParams],
+  )
+  const syncBoardQueryParamRef = useRef(syncBoardQueryParam)
+  useEffect(() => {
+    syncBoardQueryParamRef.current = syncBoardQueryParam
+  }, [syncBoardQueryParam])
+
+  const urlBoardId = searchParams.get('board') || ''
+  useEffect(() => {
+    if (!urlBoardId || boards.length === 0 || urlBoardId === selectedBoardIdRef.current) return
+    const target = boards.find((b) => b.id === urlBoardId)
+    if (!target) return
+    selectedBoardIdRef.current = target.id
+    setSelectedBoardId(target.id)
+    serviceRef.current?.selectBoard(target)
+  }, [boards, urlBoardId])
+
   const loadConfig = useCallback(async (reconnectAfterLoad: boolean) => {
     const gen = ++loadGenRef.current
     if (reconnectAfterLoad) {
@@ -574,9 +609,14 @@ export function PublicMonitorPage() {
     }
 
     const currentId = selectedBoardIdRef.current
-    const matchedBoard = nextBoards.find((b) => b.id === currentId)
+    const requestedId = searchParamsRef.current.get('board') || ''
+    const matchedBoard =
+      nextBoards.find((b) => b.id === currentId) ??
+      nextBoards.find((b) => b.id === requestedId)
     const targetBoard = matchedBoard ?? nextBoards[0]
+    selectedBoardIdRef.current = targetBoard.id
     setSelectedBoardId(targetBoard.id)
+    syncBoardQueryParamRef.current(targetBoard.id)
     if (!reconnectAfterLoad && matchedBoard && serviceRef.current.isConnected()) {
       serviceRef.current.updateBoardMetadata(targetBoard)
     } else if (!reconnectAfterLoad && !matchedBoard && serviceRef.current.isConnected()) {
@@ -614,7 +654,9 @@ export function PublicMonitorPage() {
       },
       onBoardConfirmed: (boardId) => {
         if (serviceRef.current !== service) return
+        selectedBoardIdRef.current = boardId
         setSelectedBoardId((prev) => (prev === boardId ? prev : boardId))
+        syncBoardQueryParamRef.current(boardId)
       },
       onConfigReloadNeeded: (reconnect) => {
         if (serviceRef.current !== service) return
@@ -650,6 +692,49 @@ export function PublicMonitorPage() {
     document.addEventListener('fullscreenchange', handleFsChange)
     return () => document.removeEventListener('fullscreenchange', handleFsChange)
   }, [])
+
+  // 全屏大屏值守期间请求屏幕常亮（Wake Lock），退出全屏或页面隐藏/卸载时释放。
+  useEffect(() => {
+    if (!isFullscreen || disabledMessage || !selectedBoard) return
+    const wakeLockApi = (navigator as Navigator & {
+      wakeLock?: { request: (type: 'screen') => Promise<{ release: () => Promise<void> }> }
+    }).wakeLock
+    if (!wakeLockApi || typeof wakeLockApi.request !== 'function') return
+
+    let cancelled = false
+    let sentinel: { release: () => Promise<void> } | null = null
+
+    const acquire = async () => {
+      if (cancelled || document.visibilityState === 'hidden') return
+      try {
+        const next = await wakeLockApi.request('screen')
+        if (cancelled) {
+          await next.release()
+          return
+        }
+        sentinel = next
+      } catch {
+        // Ignore Wake Lock permission/battery errors silently.
+      }
+    }
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void acquire()
+      }
+    }
+
+    void acquire()
+    document.addEventListener('visibilitychange', handleVisibility)
+    return () => {
+      cancelled = true
+      document.removeEventListener('visibilitychange', handleVisibility)
+      if (sentinel) {
+        void sentinel.release().catch(() => {})
+        sentinel = null
+      }
+    }
+  }, [disabledMessage, isFullscreen, selectedBoard])
 
   // Paint idle baseline bars whenever board groups or theme change
   useEffect(() => {
@@ -766,7 +851,9 @@ export function PublicMonitorPage() {
   const handleSelectBoard = (_: React.SyntheticEvent, nextBoardId: string) => {
     const target = boards.find((b) => b.id === nextBoardId)
     if (!target) return
+    selectedBoardIdRef.current = target.id
     setSelectedBoardId(target.id)
+    syncBoardQueryParam(target.id)
     serviceRef.current?.selectBoard(target)
   }
 
@@ -1181,7 +1268,7 @@ export function PublicMonitorPage() {
                 volume={volState?.volume ?? 1}
                 audioUnlocked={audioUnlocked}
                 txElapsedLabel={activity ? formatTxDuration(activity.startedAt, nowMs) : null}
-                onActivateAudio={() => void handleActivateAudio()}
+                onActivateAudio={handleActivateAudio}
                 onToggleMute={handleToggleChannelMute}
                 onVolumeChange={handleChannelVolumeChange}
                 registerCanvas={registerCanvas}

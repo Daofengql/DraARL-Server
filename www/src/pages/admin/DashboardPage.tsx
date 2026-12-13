@@ -169,16 +169,22 @@ export function AdminDashboardPage() {
 
   const fetchSystemStats = async () => {
     try {
-      const systemOverviewPromise = systemService.getOverview().catch(() => {
-        setSystemError('服务器负载暂时无法读取')
-        return null
-      })
+      const systemOverviewPromise = systemService.getOverview()
+        .then((data) => {
+          setSystemError(null)
+          return data
+        })
+        .catch(() => {
+          setSystemError('服务器负载暂时无法读取')
+          return null
+        })
       const [statsData, commStatsData, commTrendData, systemData] = await Promise.all([
         platformService.getTotalStats(),
         commStatsService.getSystemStats(),
         commStatsService.getSystemTrend(),
         systemOverviewPromise,
       ])
+      setError(null)
       setStats({
         total_devices: statsData.total_devices || 0,
         online_devices: statsData.online_devices || 0,

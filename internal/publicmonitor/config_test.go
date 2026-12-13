@@ -286,3 +286,116 @@ func TestPruneIneligibleConfigRemovesStaleGroupsAndPreservesEditableBoards(t *te
 		t.Fatalf("expected pruned config to validate after removing empty board, got %v", err)
 	}
 }
+
+func TestValidateAndNormalizeAllowsEmptyDraftBoardWhileEnabledNeedsAtLeastOnePopulated(t *testing.T) {
+	eligible := testEligibleGroups()
+	cfg := gormdb.PublicMonitorConfig{
+		Enabled:         true,
+		AllowedGroupIDs: []int{999},
+		Boards: []gormdb.PublicMonitorGroupBoard{
+			{ID: "b1", Name: "主屏", GroupIDs: []int{999}},
+			{ID: "b2", Name: "待分配空看板", GroupIDs: []int{}},
+		},
+		MaxConnections:      100,
+		MaxConnectionsPerIP: 3,
+		MaxGroupsPerBoard:   12,
+	}
+	if _, err := ValidateAndNormalize(cfg, eligible); err != nil {
+		t.Fatalf("expected draft empty board b2 alongside populated b1 to validate, got: %v", err)
+	}
+
+	allEmpty := cfg
+	allEmpty.Boards = []gormdb.PublicMonitorGroupBoard{{ID: "b2", Name: "全空", GroupIDs: []int{}}}
+	if _, err := ValidateAndNormalize(allEmpty, eligible); err == nil || !strings.Contains(err.Error(), "分配 1 个公开群组") {
+		t.Fatalf("expected error requiring at least one populated board when enabled, got: %v", err)
+	}
+}
+
+func TestUpdateGroupMonitorMembershipLifecycle(t *testing.T) {
+	eligible := testEligibleGroups()
+	initial := &gormdb.PublicMonitorConfig{
+		Enabled:         true,
+		AllowedGroupIDs: []int{999},
+		Boards: []gormdb.PublicMonitorGroupBoard{
+			{ID: "main", Name: "重点值守", GroupIDs: []int{999}},
+			{ID: "south", Name: "华南看板", GroupIDs: []int{}},
+		},
+		MaxConnections:      100,
+		MaxConnectionsPerIP: 3,
+		MaxGroupsPerBoard:   1,
+	}
+
+	// Add 1001 to south board (while main is already at max=1)
+	next, selected, err := UpdateGroupMonitorMembership(initial, 1001, true, []string{"south"}, eligible)
+	if err != nil {
+		t.Fatalf("unexpected error assigning group 1001 to south: %v", err)
+	}
+	if !slices.Equal(next.AllowedGroupIDs, []int{999, 1001}) || !slices.Equal(selected, []string{"south"}) {
+		t.Fatalf("unexpected result: allowed=%v selected=%v", next.AllowedGroupIDs, selected)
+	}
+	if !slices.Equal(next.Boards[0].GroupIDs, []int{999}) || !slices.Equal(next.Boards[1].GroupIDs, []int{1001}) {
+		t.Fatalf("unexpected board groups: %#v", next.Boards)
+	}
+
+	// Capacity check rejects adding 1001 into already-full main board
+	if _, _, err := UpdateGroupMonitorMembership(&next, 1001, true, []string{"main"}, eligible); err == nil || !strings.Contains(err.Error(), "上限") {
+		t.Fatalf("expected board limit error, got: %v", err)
+	}
+
+	// Ineligible private group 1003 rejected cleanly
+	if _, _, err := UpdateGroupMonitorMembership(&next, 1003, true, []string{"south"}, eligible); err == nil || !strings.Contains(err.Error(), "#1003") {
+		t.Fatalf("expected private group rejection, got: %v", err)
+	}
+
+	// Removing 1001 succeeds while 999 keeps monitor populated
+	afterRemove, selEmpty, err := UpdateGroupMonitorMembership(&next, 1001, false, nil, eligible)
+	if err != nil {
+		t.Fatalf("expected clean removal of 1001, got: %v", err)
+	}
+	if len(selEmpty) != 0 || !slices.Equal(afterRemove.AllowedGroupIDs, []int{999}) || len(afterRemove.Boards[1].GroupIDs) != 0 {
+		t.Fatalf("unexpected state after removal: %#v", afterRemove)
+	}
+
+	// Removing last active channel 999 while enabled=true is blocked cleanly
+	if _, _, err := UpdateGroupMonitorMembership(&afterRemove, 999, false, nil, eligible); err == nil || !strings.Contains(err.Error(), "最后一个") {
+		t.Fatalf("expected error protecting last channel while enabled, got: %v", err)
+	}
+}
+
+func TestRemoveGroupFromConfigRemovesDeletedIDCleanly(t *testing.T) {
+	cfg := &gormdb.PublicMonitorConfig{
+		Enabled:         true,
+		AllowedGroupIDs: []int{999, 1005, 1006},
+		Boards: []gormdb.PublicMonitorGroupBoard{
+			{ID: "main", Name: "主屏", GroupIDs: []int{999, 1005}},
+			{ID: "east", Name: "华东", GroupIDs: []int{1005, 1006}},
+		},
+		MaxConnections:      100,
+		MaxConnectionsPerIP: 3,
+		MaxGroupsPerBoard:   12,
+	}
+
+	cleaned, changed := RemoveGroupFromConfig(cfg, 1005)
+	if !changed {
+		t.Fatal("expected changed=true when deleting existing group 1005")
+	}
+	if !slices.Equal(cleaned.AllowedGroupIDs, []int{999, 1006}) {
+		t.Fatalf("expected allowed [999 1006], got %v", cleaned.AllowedGroupIDs)
+	}
+	if !slices.Equal(cleaned.Boards[0].GroupIDs, []int{999}) || !slices.Equal(cleaned.Boards[1].GroupIDs, []int{1006}) {
+		t.Fatalf("expected 1005 removed from all boards, got %#v", cleaned.Boards)
+	}
+
+	unchanged, changed2 := RemoveGroupFromConfig(&cleaned, 8888)
+	if changed2 || !slices.Equal(unchanged.AllowedGroupIDs, []int{999, 1006}) {
+		t.Fatalf("expected changed=false when group absent, got changed=%v cfg=%#v", changed2, unchanged)
+	}
+
+	batchCleaned, batchChanged := RemoveGroupsFromConfig(cfg, []int{1005, 1006, 0, -1})
+	if !batchChanged {
+		t.Fatal("expected changed=true for batch removal")
+	}
+	if !slices.Equal(batchCleaned.AllowedGroupIDs, []int{999}) || !slices.Equal(batchCleaned.Boards[0].GroupIDs, []int{999}) || len(batchCleaned.Boards[1].GroupIDs) != 0 {
+		t.Fatalf("unexpected batchCleaned config: %#v", batchCleaned)
+	}
+}

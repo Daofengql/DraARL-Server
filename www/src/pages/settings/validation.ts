@@ -56,9 +56,6 @@ export function validatePublicMonitor(config: PublicMonitorConfig): string | nul
       }
       seenBoardIds.add(id)
     }
-    if (board.group_ids.length === 0) {
-      return `二次分组「${name}」至少需要包含 1 个群组`
-    }
     if (board.group_ids.length > config.max_groups_per_board) {
       return `二次分组「${name}」已选 ${board.group_ids.length} 个频道，超过上限 ${config.max_groups_per_board}`
     }
@@ -71,10 +68,13 @@ export function validatePublicMonitor(config: PublicMonitorConfig): string | nul
 
   if (config.enabled) {
     if (config.allowed_group_ids.length === 0) {
-      return '开启公共实时监听大屏前请至少选择一个公开群组'
+      return '开启公共实时监听大屏前请至少在一个公开群组开启接入'
     }
     if (config.boards.length === 0) {
-      return '开启公共实时监听大屏前请至少创建一个二次分组看板'
+      return '开启公共实时监听大屏前请至少创建一个监听看板'
+    }
+    if (!config.boards.some((board) => board.group_ids.length > 0)) {
+      return '开启公共实时监听大屏前请至少在其中一个看板接入 1 个公开群组'
     }
   }
 

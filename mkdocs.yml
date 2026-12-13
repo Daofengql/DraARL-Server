@@ -89,6 +89,7 @@ nav:
       - 完整路由索引: api/09-完整路由索引.md
       - 错误码与状态码: api/11-错误码与状态码.md
       - 群组自动播报: api/13-群组自动播报.md
+      - 公共实时监听接口: api/14-公共实时监听接口.md
   - 架构与性能:
       - 架构设计: 架构设计.md
       - UDP 转发压力测试: UDP单机转发压力测试.md
@@ -96,6 +97,7 @@ nav:
       - 前端组件规范: frontend-components.md
       - 数据库迁移: database-migrations.md
   - 版本记录:
+      - v2.0.1: release-v2.0.1.md
       - v2.0.1-alpha15: release-v2.0.1-alpha15.md
       - v2.0.1-alpha14: release-v2.0.1-alpha14.md
       - v2.0.1-alpha13: release-v2.0.1-alpha13.md

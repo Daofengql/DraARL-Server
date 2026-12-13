@@ -4,6 +4,7 @@ import type {
   Device,
   GroupMember,
   ListResponse,
+  PublicMonitorBoardSummary,
 } from '../types'
 
 interface BackendResponse<T> {
@@ -31,6 +32,8 @@ interface BackendGroup {
   online_count?: number
   total_count?: number
   require_password?: boolean
+  public_monitor_allowed?: boolean
+  public_monitor_boards?: PublicMonitorBoardSummary[]
 }
 
 // 标准化群组数据
@@ -49,6 +52,8 @@ const normalizeGroup = (g: BackendGroup): Group => ({
   online_count: g.online_count,
   total_count: g.total_count,
   require_password: g.require_password,
+  public_monitor_allowed: g.public_monitor_allowed,
+  public_monitor_boards: Array.isArray(g.public_monitor_boards) ? g.public_monitor_boards : undefined,
   create_time: g.create_time,
   created_at: g.create_time, // 前端兼容
   update_time: g.update_time,
@@ -223,6 +228,19 @@ export const groupService = {
       disable_send: boolean
       disable_recv: boolean
     }>>(`/api/groups/${groupId}/devices/${deviceId}/comm-control`, data)
+    return res.data!
+  },
+
+  // 配置单个公开群组的公共实时监听大屏接入与看板归属（管理员）
+  async updatePublicMonitor(
+    groupId: number,
+    data: { allowed: boolean; board_ids: string[] },
+  ): Promise<{ group_id: number; allowed: boolean; board_ids: string[] }> {
+    const res = await apiClient.put<BackendResponse<{
+      group_id: number
+      allowed: boolean
+      board_ids: string[]
+    }>>(`/api/admin/groups/${groupId}/public-monitor`, data)
     return res.data!
   },
 

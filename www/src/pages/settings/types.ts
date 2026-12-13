@@ -72,10 +72,16 @@ export interface PublicMonitorConfig {
   max_groups_per_board: number
 }
 
+export interface PublicMonitorAdminStats {
+  active_connections: number
+  uplink_rejected_total: number
+}
+
 export interface PublicMonitorAdminResponse {
   config: PublicMonitorConfig
   available_groups: PublicMonitorGroupOption[]
   pruned_group_ids?: number[]
+  stats?: PublicMonitorAdminStats
 }
 
 export interface SiteConfigs {

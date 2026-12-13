@@ -239,9 +239,6 @@ func UpdateGroup(c *gin.Context) {
 	routesync.RefreshTopology()
 	reconcileGhostSessionsForGroup(id)
 	reconcilePublicMonitorConnections(c.Request.Context())
-	if req.Name != "" {
-		notifyPublicMonitorConfigChanged()
-	}
 	if previousStatus == 1 && group.Status != 1 {
 		if !cancelBroadcastGroupsAfterMutation(c, []int{id}, "group_unavailable") {
 			return
@@ -397,6 +394,7 @@ func DeleteGroup(c *gin.Context) {
 	udphub.RefreshGroupCache()
 	udphub.RefreshGroupLinkCache()
 	reconcileGhostSessionsForGroup(id)
+	removeDeletedGroupFromPublicMonitor(c.Request.Context(), id)
 	reconcilePublicMonitorConnections(c.Request.Context())
 	for _, device := range movedDevices {
 		routesync.PublishDevice(device.ID)

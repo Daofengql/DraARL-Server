@@ -12,6 +12,7 @@ import type {
   CommSettingsConfig,
   ConfigEntry,
   PublicMonitorAdminResponse,
+  PublicMonitorAdminStats,
   PublicMonitorConfig,
   RegistrationConfig,
   SiteConfigs,
@@ -61,6 +62,19 @@ export function saveSMTP(config: SMTPConfig) {
   return apiClient.put('/api/config/smtp', config)
 }
 
+function normalizePublicMonitorStats(raw?: Partial<PublicMonitorAdminStats>): PublicMonitorAdminStats {
+  return {
+    active_connections:
+      typeof raw?.active_connections === 'number' && Number.isFinite(raw.active_connections) && raw.active_connections >= 0
+        ? raw.active_connections
+        : 0,
+    uplink_rejected_total:
+      typeof raw?.uplink_rejected_total === 'number' && Number.isFinite(raw.uplink_rejected_total) && raw.uplink_rejected_total >= 0
+        ? raw.uplink_rejected_total
+        : 0,
+  }
+}
+
 export async function getPublicMonitorAdminConfig(): Promise<PublicMonitorAdminResponse> {
   const response = await apiClient.get<BackendResponse<PublicMonitorAdminResponse>>('/api/config/public-monitor')
   return {
@@ -71,6 +85,7 @@ export async function getPublicMonitorAdminConfig(): Promise<PublicMonitorAdminR
     pruned_group_ids: response.code === 200 && Array.isArray(response.data?.pruned_group_ids)
       ? response.data.pruned_group_ids.filter((id): id is number => Number.isInteger(id) && id > 0)
       : [],
+    stats: normalizePublicMonitorStats(response.code === 200 ? response.data?.stats : undefined),
   }
 }
 
@@ -81,6 +96,7 @@ export async function savePublicMonitor(config: PublicMonitorConfig): Promise<Pu
     config: normalizePublicMonitorConfig(response.data.config),
     available_groups: Array.isArray(response.data.available_groups) ? response.data.available_groups : [],
     pruned_group_ids: Array.isArray(response.data.pruned_group_ids) ? response.data.pruned_group_ids : [],
+    stats: normalizePublicMonitorStats(response.data.stats),
   }
 }
 

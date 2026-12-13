@@ -1,11 +1,11 @@
-import { useMemo, useState, type Dispatch, type SetStateAction } from 'react'
+import { useMemo, type Dispatch, type SetStateAction } from 'react'
+import { Link as RouterLink } from 'react-router-dom'
 import {
   Alert,
   Box,
   Button,
   Card,
   CardContent,
-  Checkbox,
   Chip,
   Divider,
   FormControlLabel,
@@ -22,9 +22,11 @@ import ArrowDownward from '@mui/icons-material/ArrowDownward'
 import ArrowUpward from '@mui/icons-material/ArrowUpward'
 import DeleteOutline from '@mui/icons-material/DeleteOutline'
 import OpenInNew from '@mui/icons-material/OpenInNew'
+import Refresh from '@mui/icons-material/Refresh'
 import Save from '@mui/icons-material/Save'
+import Settings from '@mui/icons-material/Settings'
 import { TabPanel } from '../../components/common/TabPanel'
-import type { PublicMonitorConfig, PublicMonitorGroupBoard, PublicMonitorGroupOption } from './types'
+import type { PublicMonitorAdminStats, PublicMonitorConfig, PublicMonitorGroupBoard, PublicMonitorGroupOption } from './types'
 
 const publicMonitorTabIndex = 6
 
@@ -34,8 +36,10 @@ interface PublicMonitorTabProps {
   setConfig: Dispatch<SetStateAction<PublicMonitorConfig>>
   availableGroups: PublicMonitorGroupOption[]
   prunedGroupIds?: number[]
+  stats?: PublicMonitorAdminStats
   loading: boolean
   onSave: () => void
+  onRefresh?: () => void
 }
 
 function createBoardId(existingIds: Set<string>): string {
@@ -52,32 +56,16 @@ export function PublicMonitorTab({
   setConfig,
   availableGroups,
   prunedGroupIds = [],
+  stats,
   loading,
   onSave,
+  onRefresh,
 }: PublicMonitorTabProps) {
-  const [groupKeyword, setGroupKeyword] = useState('')
-
   const groupMap = useMemo(() => {
     const map = new Map<number, PublicMonitorGroupOption>()
     for (const group of availableGroups) map.set(group.id, group)
     return map
   }, [availableGroups])
-
-  const allowedSet = useMemo(() => new Set(config.allowed_group_ids), [config.allowed_group_ids])
-
-  const filteredAvailableGroups = useMemo(() => {
-    const kw = groupKeyword.trim().toLowerCase()
-    if (!kw) return availableGroups
-    return availableGroups.filter(
-      (g) => String(g.id).includes(kw) || g.name.toLowerCase().includes(kw),
-    )
-  }, [availableGroups, groupKeyword])
-
-  const allowedGroupOptions = useMemo(() => {
-    return config.allowed_group_ids
-      .map((id) => groupMap.get(id))
-      .filter((g): g is PublicMonitorGroupOption => Boolean(g))
-  }, [config.allowed_group_ids, groupMap])
 
   const updateNumberField = (
     field: 'max_connections' | 'max_connections_per_ip' | 'max_groups_per_board',
@@ -90,52 +78,13 @@ export function PublicMonitorTab({
     }))
   }
 
-  const toggleAllowedGroup = (groupId: number) => {
-    setConfig((prev) => {
-      const exists = prev.allowed_group_ids.includes(groupId)
-      if (exists) {
-        return {
-          ...prev,
-          allowed_group_ids: prev.allowed_group_ids.filter((id) => id !== groupId),
-          boards: prev.boards.map((board) => ({
-            ...board,
-            group_ids: board.group_ids.filter((id) => id !== groupId),
-          })),
-        }
-      }
-      return {
-        ...prev,
-        allowed_group_ids: [...prev.allowed_group_ids, groupId],
-      }
-    })
-  }
-
-  const handleSelectAllAllowed = () => {
-    setConfig((prev) => ({
-      ...prev,
-      allowed_group_ids: availableGroups.map((g) => g.id),
-    }))
-  }
-
-  const handleClearAllAllowed = () => {
-    setConfig((prev) => ({
-      ...prev,
-      allowed_group_ids: [],
-      boards: prev.boards.map((board) => ({ ...board, group_ids: [] })),
-    }))
-  }
-
-  const handleAddBoard = (prefillFromAllowed = false) => {
+  const handleAddBoard = () => {
     setConfig((prev) => {
       const existingIds = new Set(prev.boards.map((b) => b.id))
-      const limit = Math.max(1, Math.min(16, prev.max_groups_per_board || 12))
-      const initialGroups = prefillFromAllowed
-        ? prev.allowed_group_ids.slice(0, limit)
-        : prev.allowed_group_ids.slice(0, Math.min(1, limit))
       const nextBoard: PublicMonitorGroupBoard = {
         id: createBoardId(existingIds),
-        name: prev.boards.length === 0 ? '重点值守频道' : `监听分组 ${prev.boards.length + 1}`,
-        group_ids: initialGroups,
+        name: prev.boards.length === 0 ? '重点值守频道' : `监听看板 ${prev.boards.length + 1}`,
+        group_ids: [],
       }
       return {
         ...prev,
@@ -151,20 +100,14 @@ export function PublicMonitorTab({
     }))
   }
 
-  const handleToggleBoardGroup = (boardIndex: number, groupId: number) => {
+  const handleRemoveBoardGroup = (boardIndex: number, groupId: number) => {
     setConfig((prev) => ({
       ...prev,
-      boards: prev.boards.map((board, idx) => {
-        if (idx !== boardIndex) return board
-        const exists = board.group_ids.includes(groupId)
-        if (exists) {
-          return { ...board, group_ids: board.group_ids.filter((id) => id !== groupId) }
-        }
-        if (board.group_ids.length >= prev.max_groups_per_board) {
-          return board
-        }
-        return { ...board, group_ids: [...board.group_ids, groupId] }
-      }),
+      boards: prev.boards.map((board, idx) =>
+        idx === boardIndex
+          ? { ...board, group_ids: board.group_ids.filter((id) => id !== groupId) }
+          : board,
+      ),
     }))
   }
 
@@ -192,27 +135,38 @@ export function PublicMonitorTab({
     <TabPanel value={value} index={publicMonitorTabIndex}>
       <Box sx={{ px: 2, maxWidth: 960 }}>
         <Stack spacing={3}>
-          {/* 1. 基础与并发设置 */}
+          {/* 1. 全局开关与并发配额 */}
           <Card>
             <CardContent>
               <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1, mb: 1 }}>
                 <Typography component="h2" variant="h6">公共实时监听大屏</Typography>
-                {config.enabled && (
+                <Stack direction="row" spacing={1}>
                   <Button
                     size="small"
                     variant="outlined"
-                    endIcon={<OpenInNew fontSize="small" />}
-                    component="a"
-                    href="/monitor"
-                    target="_blank"
-                    rel="noopener noreferrer"
+                    startIcon={<Settings fontSize="small" />}
+                    component={RouterLink}
+                    to="/admin/groups"
                   >
-                    打开监听大屏
+                    前往群组管理分配频道
                   </Button>
-                )}
+                  {config.enabled && (
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      endIcon={<OpenInNew fontSize="small" />}
+                      component="a"
+                      href="/monitor"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      打开监听大屏
+                    </Button>
+                  )}
+                </Stack>
               </Box>
               <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-                开启后将向免登录访客提供纯实时只读语音监听看板，并自动联动公共顶栏与移动端菜单入口。
+                开启后向免登录访客提供实时语音监听看板，并自动联动公共顶栏与移动端菜单入口。
               </Typography>
 
               <FormControlLabel
@@ -227,12 +181,12 @@ export function PublicMonitorTab({
               />
 
               <Alert severity="info" sx={{ mb: 3 }}>
-                安全与脱敏边界：公共监听仅下发实时语音流，不拉取也不留存历史记录和录音，禁止上行发射；页面仅展示「#群组ID · 群组名称」、当前发言的「呼号-SSID」、终端型号与通道路由状态，隐藏在线设备数、旁听人数与用户名。
+                职责划分说明：此处统一管理全局开关、匿名并发配额与大屏看板目录；具体公开群组是否允许接入以及归属哪些看板，请在「群组管理」对应群组的弹窗设置中勾选配置。
               </Alert>
 
               {prunedGroupIds.length > 0 && (
                 <Alert severity="warning" sx={{ mb: 3 }}>
-                  检测到历史白名单中的群组 {prunedGroupIds.map((id) => `#${id}`).join('、')} 已改为私有、停用或删除，系统已在编辑表单中自动移除这些无效群组，请核对下方二次分组后点击「保存公共大屏配置」。
+                  检测到历史配置中的群组 {prunedGroupIds.map((id) => `#${id}`).join('、')} 已改为私有、停用或删除，系统已在当前表单中自动移除这些无效群组，请核对后点击「保存公共大屏配置」。
                 </Alert>
               )}
 
@@ -262,7 +216,7 @@ export function PublicMonitorTab({
                   fullWidth
                 />
                 <TextField
-                  label="单分组频道上限"
+                  label="单看板频道上限"
                   type="number"
                   value={config.max_groups_per_board || ''}
                   onChange={(e) => updateNumberField('max_groups_per_board', e.target.value)}
@@ -271,115 +225,75 @@ export function PublicMonitorTab({
                   fullWidth
                 />
               </Box>
-            </CardContent>
-          </Card>
 
-          {/* 2. 第一层：总的可监听公开群组池 */}
-          <Card>
-            <CardContent>
-              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1, mb: 1 }}>
-                <Typography component="h3" variant="h6">第一层：总的可监听公开群组白名单</Typography>
+              <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" sx={{ mt: 2 }}>
                 <Chip
                   size="small"
+                  variant="outlined"
+                  color={(stats?.active_connections ?? 0) > 0 ? 'success' : 'default'}
+                  label={`当前在线监听 ${stats?.active_connections ?? 0} / ${config.max_connections}`}
+                  data-testid="admin-monitor-active-connections"
+                />
+                {(stats?.uplink_rejected_total ?? 0) > 0 && (
+                  <Chip
+                    size="small"
+                    variant="outlined"
+                    color="warning"
+                    label={`异常上行拦截 ${stats?.uplink_rejected_total}`}
+                  />
+                )}
+                <Chip
+                  size="small"
+                  variant="outlined"
                   color={config.allowed_group_ids.length > 0 ? 'primary' : 'default'}
-                  variant="outlined"
-                  label={`已选 ${config.allowed_group_ids.length} / ${availableGroups.length}`}
+                  label={`已开放公共监听群组 ${config.allowed_group_ids.length} / ${availableGroups.length}`}
                 />
-              </Box>
-              <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-                仅展示已启用的公开实体群组，私有群组与虚拟互联组不可选。取消勾选时会自动从下方二次分组中同步移除。
-              </Typography>
-
-              <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5, mb: 2, alignItems: 'center' }}>
-                <TextField
-                  placeholder="按群组 ID 或名称筛选..."
-                  value={groupKeyword}
-                  onChange={(e) => setGroupKeyword(e.target.value)}
-                  sx={{ minWidth: { xs: '100%', sm: 260 }, flex: { sm: 1 } }}
-                />
-                <Button size="small" variant="outlined" onClick={handleSelectAllAllowed} disabled={availableGroups.length === 0}>
-                  全选公开组
-                </Button>
-                <Button size="small" variant="outlined" color="inherit" onClick={handleClearAllAllowed} disabled={config.allowed_group_ids.length === 0}>
-                  清空已选
-                </Button>
-              </Box>
-
-              {availableGroups.length === 0 ? (
-                <Alert severity="warning">当前没有已启用的公开实体群组可供选择。</Alert>
-              ) : (
-                <Paper
+                <Chip
+                  size="small"
                   variant="outlined"
-                  sx={{
-                    p: 1.5,
-                    maxHeight: 240,
-                    overflowY: 'auto',
-                    display: 'grid',
-                    gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))', md: 'repeat(3, minmax(0, 1fr))' },
-                    gap: 0.5,
-                  }}
-                >
-                  {filteredAvailableGroups.map((group) => (
-                    <FormControlLabel
-                      key={group.id}
-                      sx={{ m: 0, pr: 1 }}
-                      control={
-                        <Checkbox
-                          size="small"
-                          checked={allowedSet.has(group.id)}
-                          onChange={() => toggleAllowedGroup(group.id)}
-                        />
-                      }
-                      label={
-                        <Typography variant="body2" noWrap title={`#${group.id} · ${group.name}`}>
-                          #{group.id} · {group.name}
-                        </Typography>
-                      }
-                    />
-                  ))}
-                  {filteredAvailableGroups.length === 0 && (
-                    <Typography variant="body2" color="text.secondary" sx={{ p: 1 }}>
-                      没有匹配的公开群组
-                    </Typography>
-                  )}
-                </Paper>
-              )}
+                  color={config.boards.length > 0 ? 'secondary' : 'default'}
+                  label={`已配置看板 ${config.boards.length} / 32`}
+                />
+                {onRefresh && (
+                  <Tooltip title="刷新公共大屏运行状态">
+                    <IconButton size="small" aria-label="刷新公共大屏状态" onClick={onRefresh}>
+                      <Refresh fontSize="small" />
+                    </IconButton>
+                  </Tooltip>
+                )}
+              </Stack>
             </CardContent>
           </Card>
 
-          {/* 3. 第二层：二次分组看板编排 */}
+          {/* 2. 监听看板目录管理 */}
           <Card>
             <CardContent>
               <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1, mb: 1 }}>
-                <Typography component="h3" variant="h6">第二层：二次分组看板编排</Typography>
+                <Typography component="h3" variant="h6">监听看板目录</Typography>
                 <Button
                   variant="outlined"
                   size="small"
                   startIcon={<Add />}
-                  onClick={() => handleAddBoard(false)}
-                  disabled={allowedGroupOptions.length === 0 || config.boards.length >= 32}
+                  onClick={handleAddBoard}
+                  disabled={config.boards.length >= 32}
                 >
-                  新建二次分组
+                  新建看板
                 </Button>
               </Box>
               <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-                将白名单内的公开群组按场景拆分到多个看板标签页中；访客每次只订阅当前选中的二次分组，确保转发与浏览器多路解码性能稳定。
+                创建或排序大屏顶部的看板分页，访客每次仅订阅当前所在看板内的频道；新建空看板保存后，即可在「群组管理」的群组设置中直接勾选接入。
               </Typography>
 
-              {allowedGroupOptions.length === 0 && config.boards.length === 0 ? (
-                <Alert severity="info">
-                  请先在上方「第一层」勾选允许监听的公开群组，然后再创建并编排二次分组看板。
-                </Alert>
-              ) : config.boards.length === 0 ? (
+              {config.boards.length === 0 ? (
                 <Alert
                   severity="warning"
                   action={
-                    <Button color="inherit" size="small" onClick={() => handleAddBoard(true)}>
-                      快速创建默认分组
+                    <Button color="inherit" size="small" onClick={handleAddBoard}>
+                      快速新建看板
                     </Button>
                   }
                 >
-                  尚未创建任何二次分组看板。开启公共大屏前请至少创建一个分组并分配频道。
+                  尚未创建任何监听看板。请先新建至少一个看板并保存，再前往「群组管理」勾选公开群组接入。
                 </Alert>
               ) : (
                 <Stack spacing={2}>
@@ -387,13 +301,12 @@ export function PublicMonitorTab({
                     const selectedCount = board.group_ids.length
                     const overLimit = selectedCount > effectiveBoardLimit
                     const atLimit = selectedCount >= effectiveBoardLimit
-                    const boardGroupSet = new Set(board.group_ids)
 
                     return (
                       <Paper key={board.id || boardIndex} variant="outlined" sx={{ p: 2 }}>
                         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap', mb: 1.5 }}>
                           <TextField
-                            label={`分组 ${boardIndex + 1} 名称`}
+                            label={`看板 ${boardIndex + 1} 名称`}
                             value={board.name}
                             onChange={(e) => handleBoardNameChange(boardIndex, e.target.value)}
                             sx={{ flex: 1, minWidth: 200 }}
@@ -401,15 +314,15 @@ export function PublicMonitorTab({
                           <Chip
                             size="small"
                             variant="outlined"
-                            color={overLimit || selectedCount === 0 ? 'error' : atLimit ? 'warning' : 'primary'}
-                            label={`已选 ${selectedCount} / 上限 ${effectiveBoardLimit}`}
+                            color={overLimit ? 'error' : atLimit ? 'warning' : selectedCount > 0 ? 'primary' : 'default'}
+                            label={`已接入 ${selectedCount} / 上限 ${effectiveBoardLimit}`}
                           />
                           <Box sx={{ display: 'flex', alignItems: 'center' }}>
                             <Tooltip title="上移">
                               <span>
                                 <IconButton
                                   size="small"
-                                  aria-label="上移分组"
+                                  aria-label="上移看板"
                                   disabled={boardIndex === 0}
                                   onClick={() => handleMoveBoard(boardIndex, -1)}
                                 >
@@ -421,7 +334,7 @@ export function PublicMonitorTab({
                               <span>
                                 <IconButton
                                   size="small"
-                                  aria-label="下移分组"
+                                  aria-label="下移看板"
                                   disabled={boardIndex === config.boards.length - 1}
                                   onClick={() => handleMoveBoard(boardIndex, 1)}
                                 >
@@ -429,11 +342,11 @@ export function PublicMonitorTab({
                                 </IconButton>
                               </span>
                             </Tooltip>
-                            <Tooltip title="删除分组">
+                            <Tooltip title="删除看板">
                               <IconButton
                                 size="small"
                                 color="error"
-                                aria-label="删除分组"
+                                aria-label="删除看板"
                                 onClick={() => handleRemoveBoard(boardIndex)}
                               >
                                 <DeleteOutline fontSize="small" />
@@ -442,47 +355,25 @@ export function PublicMonitorTab({
                           </Box>
                         </Box>
 
-                        {allowedGroupOptions.length === 0 ? (
+                        {board.group_ids.length === 0 ? (
                           <Typography variant="body2" color="text.secondary">
-                            当前白名单为空，请先在上方勾选公开群组或删除此空分组。
+                            暂未分配频道。保存看板后，请在「群组管理」对应公开群组的弹窗设置中勾选此看板。
                           </Typography>
                         ) : (
-                          <Box
-                            sx={{
-                              display: 'grid',
-                              gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))', md: 'repeat(3, minmax(0, 1fr))' },
-                              gap: 0.5,
-                            }}
-                          >
-                            {allowedGroupOptions.map((group) => {
-                              const checked = boardGroupSet.has(group.id)
-                              const disabled = !checked && atLimit
+                          <Stack direction="row" flexWrap="wrap" gap={1}>
+                            {board.group_ids.map((gid) => {
+                              const group = groupMap.get(gid)
                               return (
-                                <FormControlLabel
-                                  key={group.id}
-                                  sx={{ m: 0, pr: 1 }}
-                                  control={
-                                    <Checkbox
-                                      size="small"
-                                      checked={checked}
-                                      disabled={disabled}
-                                      onChange={() => handleToggleBoardGroup(boardIndex, group.id)}
-                                    />
-                                  }
-                                  label={
-                                    <Typography
-                                      variant="body2"
-                                      noWrap
-                                      color={disabled ? 'text.disabled' : 'text.primary'}
-                                      title={`#${group.id} · ${group.name}`}
-                                    >
-                                      #{group.id} · {group.name}
-                                    </Typography>
-                                  }
+                                <Chip
+                                  key={gid}
+                                  size="small"
+                                  variant="outlined"
+                                  label={group ? `#${gid} · ${group.name}` : `#${gid}`}
+                                  onDelete={() => handleRemoveBoardGroup(boardIndex, gid)}
                                 />
                               )
                             })}
-                          </Box>
+                          </Stack>
                         )}
                       </Paper>
                     )

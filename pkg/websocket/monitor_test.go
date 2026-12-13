@@ -698,3 +698,66 @@ func TestWriteQueueRewindsBackingWithoutDrift(t *testing.T) {
 		t.Fatal("writeQueue backing slice unexpectedly reallocated")
 	}
 }
+
+func TestReconcileAndNotifyMonitorConnectionsSyncsMetadataWithoutDisconnecting(t *testing.T) {
+	manager := NewWSConnectionManager()
+	policy := publicmonitor.RuntimePolicy{
+		Enabled:             true,
+		MaxConnections:      10,
+		MaxConnectionsPerIP: 5,
+		MaxGroupsPerBoard:   8,
+		Boards: []publicmonitor.RuntimeBoard{
+			{ID: "board-1", Name: "主屏", GroupIDs: []int{999}},
+			{ID: "board-2", Name: "副屏", GroupIDs: []int{1001}},
+		},
+	}
+	withMonitorPolicyLoader(t, func(context.Context) (publicmonitor.RuntimePolicy, error) {
+		return policy, nil
+	})
+	srv := startMonitorTestServer(t, manager)
+
+	c1, _, err := dialMonitorWS(t, srv, "board_id=board-1", "10.6.0.1")
+	if err != nil {
+		t.Fatalf("c1 dial failed: %v", err)
+	}
+	defer func() { _ = c1.Close() }()
+	_ = readJSONControl(t, c1)
+
+	c2, _, err := dialMonitorWS(t, srv, "board_id=board-2", "10.6.0.2")
+	if err != nil {
+		t.Fatalf("c2 dial failed: %v", err)
+	}
+	defer func() { _ = c2.Close() }()
+	_ = readJSONControl(t, c2)
+
+	// Rename board-1 (group list [999] unchanged) while modifying board-2 groups and adding board-3:
+	// - c1 (on unchanged-group board-1) must receive config_changed so tabs/names refresh live
+	// - c2 (on modified board-2) must receive board_updated (and no duplicate config_changed)
+	manager.ReconcileAndNotifyMonitorConnections(publicmonitor.RuntimePolicy{
+		Enabled:             true,
+		MaxConnections:      10,
+		MaxConnectionsPerIP: 5,
+		MaxGroupsPerBoard:   8,
+		Boards: []publicmonitor.RuntimeBoard{
+			{ID: "board-1", Name: "主屏-已改名", GroupIDs: []int{999}},
+			{ID: "board-2", Name: "副屏", GroupIDs: []int{1001, 1002}},
+			{ID: "board-3", Name: "新看板", GroupIDs: []int{1003}},
+		},
+	})
+
+	msg1 := readJSONControl(t, c1)
+	if msg1["type"] != "config_changed" {
+		t.Fatalf("expected c1 config_changed for board rename/add, got %#v", msg1)
+	}
+
+	msg2 := readJSONControl(t, c2)
+	if msg2["type"] != "board_updated" {
+		t.Fatalf("expected c2 board_updated for changed group list, got %#v", msg2)
+	}
+	if err := c2.WriteJSON(map[string]string{"type": "ping"}); err != nil {
+		t.Fatalf("c2 ping write failed: %v", err)
+	}
+	if pong2 := readJSONControl(t, c2); pong2["type"] != "pong" {
+		t.Fatalf("expected immediate pong without duplicate config_changed on c2, got %#v", pong2)
+	}
+}

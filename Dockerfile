@@ -8,7 +8,7 @@ COPY www/ ./
 ARG DRAARL_VERSION=dev
 RUN VITE_APP_VERSION="${DRAARL_VERSION}" npm run build
 
-FROM golang:1.27.3-alpine3.24 AS backend
+FROM golang:1.27.5-alpine3.24 AS backend
 ARG GOPROXY=https://proxy.golang.org,direct
 ENV GOPROXY=${GOPROXY}
 WORKDIR /src

@@ -4,7 +4,7 @@
 
 ## 环境和检查
 
-使用 Go 1.27.3、Node.js 24.22.2 及锁文件依赖。升级依赖须附上安全扫描和兼容验证，不能手工修改 go.sum 或 package-lock.json。
+使用 Go 1.27.5、Node.js 24.22.2 及锁文件依赖。升级依赖须附上安全扫描和兼容验证，不能手工修改 go.sum 或 package-lock.json。
 
 ```sh
 git config core.hooksPath .githooks

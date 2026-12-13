@@ -2,11 +2,22 @@
 # Upstream stopped publishing patched community binaries. Build the official
 # security release from source and refresh the vulnerable transitive modules.
 FROM golang:1.27.5-alpine3.24 AS build
+ARG GOPROXY=https://proxy.golang.org,direct
+ENV GOPROXY=${GOPROXY}
 ARG MINIO_VERSION=RELEASE.2025-10-15T17-29-55Z
 RUN apk add --no-cache jq
 WORKDIR /build
 RUN --mount=type=cache,target=/go/pkg/mod \
-    source_dir="$(go mod download -json github.com/minio/minio@${MINIO_VERSION} | jq -er .Dir)" && \
+    set -eu; \
+    if ! out="$(go mod download -x -json "github.com/minio/minio@${MINIO_VERSION}")"; then \
+      go env >&2; \
+      printf '%s\n' "${out}" >&2; \
+      exit 1; \
+    fi; \
+    if ! source_dir="$(printf '%s\n' "${out}" | jq -er '.Dir')"; then \
+      printf '%s\n' "${out}" >&2; \
+      exit 1; \
+    fi; \
     cp -R "${source_dir}" /src && chmod -R u+w /src
 WORKDIR /src
 RUN --mount=type=cache,target=/go/pkg/mod \

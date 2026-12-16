@@ -97,6 +97,7 @@ nav:
       - 前端组件规范: frontend-components.md
       - 数据库迁移: database-migrations.md
   - 版本记录:
+      - v2.0.2-alpha1: release-v2.0.2-alpha1.md
       - v2.0.1: release-v2.0.1.md
       - v2.0.1-alpha15: release-v2.0.1-alpha15.md
       - v2.0.1-alpha14: release-v2.0.1-alpha14.md

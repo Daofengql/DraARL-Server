@@ -369,10 +369,26 @@ func handleDraARLHeartbeat(packet *protocol.DraARLv1Packet, data []byte, dev *mo
 		})
 	}
 
+	// 必须先将设备标记为在线，再同步连接池并失效域接收者快照。
+	// 否则 syncDeviceConnPool 触发的异步预热可能读到 ISOnline=false，
+	// 把刚上线的设备跳过，导致最长 30s（domainReceiverTTL）的下行黑洞。
+	if !wasOnline {
+		defer notifyDeviceOnlineChange(dev)
+		dev.UpdateRuntime(func(current *models.Device) {
+			current.OnlineTime = packet.TimeStamp
+			current.ISOnline = true
+		})
+	}
+
 	// 未分组设备没有连接池，但仍需正常响应心跳并保持在线可管理。
 	// UDP 幽灵设备由会话订阅索引负责接收，不能混入实体设备连接池。
 	if gp != nil && !isGhost {
 		syncDeviceConnPool(getGroupConnPool(gp), dev, packet.UDPAddr)
+		if !wasOnline {
+			// 若设备在并发离线期间仍残留在同地址槽位，syncDeviceConnPool 会命中
+			// 热路径跳过失效，这里兜底确保新上线状态立刻进入接收者快照。
+			InvalidateDomainReceiverCache()
+		}
 	}
 
 	// 发送心跳响应（填充 CallSign）
@@ -386,13 +402,6 @@ func handleDraARLHeartbeat(packet *protocol.DraARLv1Packet, data []byte, dev *mo
 	}
 
 	if !wasOnline {
-		defer notifyDeviceOnlineChange(dev)
-		// 新设备上线
-		dev.UpdateRuntime(func(current *models.Device) {
-			current.OnlineTime = packet.TimeStamp
-			current.ISOnline = true
-		})
-
 		// QTH 查询使用真实 IP
 		if realAddr != nil && realAddr.IP != nil {
 			qth := getQTH(realAddr.IP.String())

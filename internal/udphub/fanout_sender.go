@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log"
 	"net"
+	"net/netip"
 	"runtime"
 	"sync"
 	"sync/atomic"
@@ -108,17 +109,34 @@ type FanoutSender struct {
 	writerEvictions  int64
 	dispatchNanos    int64
 	maxDispatchNanos int64
+
+	lastWriteErrLogNano int64
+	lastDropLogNano     int64
 }
 
 const (
 	defaultFanoutFrameQueue  = 64
 	defaultFanoutMaxFrameAge = 500 * time.Millisecond
+	fanoutErrorLogInterval   = 10 * time.Second
 )
 
 var (
-	globalFanoutMu     sync.RWMutex
-	globalFanoutSender *FanoutSender
+	globalFanoutMu          sync.RWMutex
+	globalFanoutSender      *FanoutSender
+	fallbackWriteErrLogNano int64
 )
+
+func allowFanoutLog(lastUnixNano *int64, interval time.Duration) bool {
+	if lastUnixNano == nil || interval <= 0 {
+		return false
+	}
+	now := time.Now().UnixNano()
+	prev := atomic.LoadInt64(lastUnixNano)
+	if prev != 0 && now-prev < interval.Nanoseconds() {
+		return false
+	}
+	return atomic.CompareAndSwapInt64(lastUnixNano, prev, now)
+}
 
 func fanoutWorkerCount() int {
 	workers := runtime.GOMAXPROCS(0)
@@ -308,12 +326,18 @@ func (s *FanoutSender) dispatcher() {
 	}()
 
 	for frame := range s.frames {
+		expired := s.frameExpired(frame)
 		generationStale := frame.generation != nil && frame.snapshotGen != frame.generation.Load()
-		if s.frameExpired(frame) || generationStale || (frame.validateGen && frame.snapshotGen != atomic.LoadUint64(&domainReceiverGen)) {
+		domainStale := frame.validateGen && frame.snapshotGen != atomic.LoadUint64(&domainReceiverGen)
+		if expired || generationStale || domainStale {
 			dropped := countFrameTargets(frame)
-			atomic.AddInt64(&s.framesStale, 1)
+			totalStale := atomic.AddInt64(&s.framesStale, 1)
 			atomic.AddInt64(&s.framesDropped, 1)
 			s.addWriteResult(fanoutWriteResult{dropped: dropped})
+			if allowFanoutLog(&s.lastDropLogNano, fanoutErrorLogInterval) {
+				log.Printf("[UDP][FANOUT] dropped stale frame: expired=%v gen_stale=%v domain_stale=%v dropped_targets=%d total_stale=%d",
+					expired, generationStale, domainStale, dropped, totalStale)
+			}
 			if frame.onComplete != nil {
 				frame.onComplete(fanoutWriteResult{dropped: dropped})
 			}
@@ -413,7 +437,10 @@ func enqueueLatestWorkerJob(queue chan fanoutWorkerJob, job fanoutWorkerJob) (ac
 func (s *FanoutSender) dropWorkerJob(job fanoutWorkerJob) {
 	dropped := countPartitionTargets(job.targets, job.frame.sourceID, job.frame.sourceUser, job.frame.sourceSSID, job.frame.sourceSessionID)
 	s.addWriteResult(fanoutWriteResult{dropped: dropped})
-	atomic.AddInt64(&s.writerEvictions, 1)
+	totalEvictions := atomic.AddInt64(&s.writerEvictions, 1)
+	if allowFanoutLog(&s.lastDropLogNano, fanoutErrorLogInterval) {
+		log.Printf("[UDP][FANOUT] evicted writer job: dropped_targets=%d total_evictions=%d", dropped, totalEvictions)
+	}
 	if job.frame.collect != nil {
 		job.frame.collect.finishPartition(fanoutWriteResult{dropped: dropped})
 	}
@@ -491,6 +518,8 @@ func (s *FanoutSender) worker(writer *fanoutWriter) {
 
 	for job := range writer.queue {
 		result := fanoutWriteResult{}
+		var firstErr error
+		var firstErrAddr netip.AddrPort
 		voiceSourceGroupID := 0
 		if len(job.frame.data) > 48 && job.frame.data[48] == protocol.DraARLTypeOpus16K {
 			voiceSourceGroupID = job.frame.sourceGroupID
@@ -509,6 +538,10 @@ func (s *FanoutSender) worker(writer *fanoutWriter) {
 				result.sent++
 			} else {
 				result.errors++
+				if firstErr == nil {
+					firstErr = err
+					firstErrAddr = target.addr
+				}
 				switch {
 				case errors.Is(err, syscall.ENOBUFS):
 					result.noBuffer++
@@ -521,6 +554,10 @@ func (s *FanoutSender) worker(writer *fanoutWriter) {
 		}
 		// 【H6】writer 直接累加全局指标，并通知（可能的）完成收集器
 		s.addWriteResult(result)
+		if result.errors > 0 && allowFanoutLog(&s.lastWriteErrLogNano, fanoutErrorLogInterval) {
+			log.Printf("[UDP][FANOUT] write error: errors=%d enobufs=%d would_block=%d too_large=%d sample_addr=%s sample_err=%v total_errors=%d",
+				result.errors, result.noBuffer, result.wouldBlock, result.tooLarge, firstErrAddr, firstErr, atomic.LoadInt64(&s.writeErrors))
+		}
 		if job.frame.collect != nil {
 			job.frame.collect.finishPartition(result)
 		}
@@ -676,7 +713,10 @@ func writeUDPDomain(data []byte, snap *domainReceiverSnap, sourceID int, sourceU
 				payload = sourceGroupData
 			}
 		}
-		_, _ = globalConn.WriteToUDPAddrPort(payload, target.addr)
+		if _, err := globalConn.WriteToUDPAddrPort(payload, target.addr); err != nil &&
+			allowFanoutLog(&fallbackWriteErrLogNano, fanoutErrorLogInterval) {
+			log.Printf("[UDP][FANOUT] fallback write error: addr=%s err=%v", target.addr, err)
+		}
 	}
 }
 

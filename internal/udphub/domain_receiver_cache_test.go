@@ -9,6 +9,7 @@ import (
 
 	"draarl/internal/ghostsession"
 	"draarl/internal/models"
+	"draarl/internal/protocol"
 )
 
 func clearDomainReceiverCacheForTest() {
@@ -220,4 +221,45 @@ func TestDomainReceiverCacheCanRestart(t *testing.T) {
 	StopDomainReceiverCache()
 	InitDomainReceiverCache()
 	StopDomainReceiverCache()
+}
+
+func TestHeartbeatOfflineToOnlineImmediatelyVisibleInReceiverCache(t *testing.T) {
+	const groupID = 42004
+	addr := &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 33001}
+	dev := &models.Device{
+		ID:       42,
+		OwnerID:  7,
+		Username: "offline-dev",
+		CallSign: "BG0AAA",
+		SSID:     1,
+		GroupID:  groupID,
+		DevModel: 1,
+		ISOnline: false,
+		Loged:    true,
+		UDPAddr:  addr,
+	}
+	// Seed the device in the pool at the same address while offline to verify
+	// both ordering (ISOnline=true before pool sync) and cache invalidation on
+	// the syncDeviceConnPool fast path.
+	setupDomainReceiverTest(t, groupID, dev)
+	if entries := getDomainReceiverEntries(groupID); len(entries) != 0 {
+		t.Fatalf("offline device should not appear in receiver cache: %#v", entries)
+	}
+
+	serverConn, _, _ := newUDPTestPair(t)
+	gp, _ := GetGroupFromCache(groupID)
+	packet := &protocol.DraARLv1Packet{
+		Type:      protocol.DraARLTypeHeartbeat,
+		Username:  dev.Username,
+		SSID:      dev.SSID,
+		DevModel:  dev.DevModel,
+		UDPAddr:   addr,
+		TimeStamp: time.Now(),
+	}
+	handleDraARLHeartbeat(packet, nil, dev, serverConn, gp, addr, false)
+
+	entries := getDomainReceiverEntries(groupID)
+	if len(entries) != 1 || entries[0].deviceID != dev.ID || entries[0].addr != addr.AddrPort() {
+		t.Fatalf("reconnected device missing from receiver cache immediately: %#v", entries)
+	}
 }

@@ -428,3 +428,17 @@ func TestStaleFanoutCompletionReportsDroppedTargets(t *testing.T) {
 		t.Fatalf("stale dropped targets=%d, want 1", got)
 	}
 }
+
+func TestAllowFanoutLogRateLimits(t *testing.T) {
+	var last int64
+	if !allowFanoutLog(&last, time.Minute) {
+		t.Fatal("first log should be allowed")
+	}
+	if allowFanoutLog(&last, time.Minute) {
+		t.Fatal("second log within interval should be suppressed")
+	}
+	atomic.StoreInt64(&last, time.Now().Add(-2*time.Minute).UnixNano())
+	if !allowFanoutLog(&last, time.Minute) {
+		t.Fatal("log after interval elapsed should be allowed")
+	}
+}

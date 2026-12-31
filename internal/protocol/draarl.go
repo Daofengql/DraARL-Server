@@ -90,9 +90,8 @@ const (
 	DraARLDevModelUnknown      byte = 0   // 未知/历史默认
 	DraARLDevModelBoxV1RF      byte = 1   // BoxV1-RF（内置 RF）
 	DraARLDevModelBoxV1EX      byte = 2   // BoxV1-EX（RF 系统外置）
-	DraARLDevModelBox32ANA     byte = 3   // Box32-ANA（模拟音频）
-	DraARLDevModelBox32DIG     byte = 4   // Box32-DIG（MMDVM 数字）
-	DraARLDevModelBox32MIX     byte = 5   // Box32-MIX（模拟音频与 MMDVM）
+	DraARLDevModelBox32ANA     byte = 3   // Box32-ANA（内置 RF 模拟版）
+	DraARLDevModelBox32ANAE    byte = 4   // Box32-ANA-E（外置电台模拟版）
 	DraARLDevModelWeChatMini   byte = 100 // 微信小程序
 	DraARLDevModelAndroid      byte = 101 // Android 客户端
 	DraARLDevModelIOS          byte = 102 // iOS 客户端
@@ -670,7 +669,7 @@ func IsValidClientReportedDevModel(devModel byte) bool {
 
 // IsSelectableHardwareDevModel 判断是否为当前前台允许新选的硬件型号
 func IsSelectableHardwareDevModel(devModel byte) bool {
-	return devModel >= DraARLDevModelBoxV1RF && devModel <= DraARLDevModelBox32MIX
+	return devModel >= DraARLDevModelBoxV1RF && devModel <= DraARLDevModelBox32ANAE
 }
 
 // FirmwareSupportedDevModels 支持固件升级的设备型号白名单
@@ -678,8 +677,7 @@ var FirmwareSupportedDevModels = []byte{
 	DraARLDevModelBoxV1RF,
 	DraARLDevModelBoxV1EX,
 	DraARLDevModelBox32ANA,
-	DraARLDevModelBox32DIG,
-	DraARLDevModelBox32MIX,
+	DraARLDevModelBox32ANAE,
 }
 
 // IsFirmwareSupportedDevModel 判断设备型号是否支持固件升级
@@ -703,10 +701,8 @@ func GetDevModelName(devModel byte) string {
 		return "BoxV1-EX"
 	case DraARLDevModelBox32ANA:
 		return "Box32-ANA"
-	case DraARLDevModelBox32DIG:
-		return "Box32-DIG"
-	case DraARLDevModelBox32MIX:
-		return "Box32-MIX"
+	case DraARLDevModelBox32ANAE:
+		return "Box32-ANA-E"
 	case DraARLDevModelWeChatMini:
 		return "WeChat Mini"
 	case DraARLDevModelAndroid:

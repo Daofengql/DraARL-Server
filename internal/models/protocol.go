@@ -10,9 +10,8 @@ const (
 	DevModelUnknown      byte = 0
 	DevModelBoxV1RF      byte = 1 // BoxV1-RF（内置 RF）
 	DevModelBoxV1EX      byte = 2 // BoxV1-EX（RF 系统外置）
-	DevModelBox32ANA     byte = 3 // Box32-ANA（模拟音频）
-	DevModelBox32DIG     byte = 4 // Box32-DIG（MMDVM 数字）
-	DevModelBox32MIX     byte = 5 // Box32-MIX（模拟音频与 MMDVM）
+	DevModelBox32ANA     byte = 3 // Box32-ANA（内置 RF 模拟版）
+	DevModelBox32ANAE    byte = 4 // Box32-ANA-E（外置电台模拟版）
 	DevModelWeChatMini   byte = 100
 	DevModelAndroid      byte = 101
 	DevModelIOS          byte = 102

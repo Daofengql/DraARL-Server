@@ -767,7 +767,47 @@
               }
             ]
           },
+          "ble_enabled": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ble_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "dac_volume": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "oled_brightness": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "oled_sleep_s": {
             "anyOf": [
               {
                 "type": "string"
@@ -1785,7 +1825,7 @@
   "info": {
     "description": "Generated from Gin registrations and request struct tags. Response payloads and protocol-specific authentication are documented in the usage manual; absent response schemas are intentional, not inferred guarantees.",
     "title": "DraARL HTTP API",
-    "version": "2.0.2-alpha1"
+    "version": "2.0.2-alpha2"
   },
   "openapi": "3.1.0",
   "paths": {

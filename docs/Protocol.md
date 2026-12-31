@@ -155,9 +155,8 @@ DATA = [0x03, 系统消息UTF-8字节...]
 | 0 | DevModelUnknown | 未知设备 | - |
 | 1 | DevModelBoxV1RF | BoxV1-RF（内置 RF） | 设备密码 |
 | 2 | DevModelBoxV1EX | BoxV1-EX（RF 系统外置） | 设备密码 |
-| 3 | DevModelBox32ANA | Box32-ANA（模拟音频） | 设备密码 |
-| 4 | DevModelBox32DIG | Box32-DIG（MMDVM 数字） | 设备密码 |
-| 5 | DevModelBox32MIX | Box32-MIX（模拟音频与 MMDVM） | 设备密码 |
+| 3 | DevModelBox32ANA | Box32-ANA（内置 RF 模拟版） | 设备密码 |
+| 4 | DevModelBox32ANAE | Box32-ANA-E（外置电台模拟版） | 设备密码 |
 | 100 | DevModelWeChatMini | 微信小程序 | - |
 | 101 | DevModelAndroid | Android 客户端 | JWT Token |
 | 102 | DevModelIOS | iOS 客户端 | JWT Token |
@@ -175,7 +174,7 @@ DATA = [0x03, 系统消息UTF-8字节...]
 
 | 范围 | 含义 | 说明 |
 |------|------|------|
-| 0-99 | 互联产品段 | 当前启用：`1`=BoxV1-RF，`2`=BoxV1-EX，`3`=Box32-ANA，`4`=Box32-DIG，`5`=Box32-MIX |
+| 0-99 | 互联产品段 | 当前启用：`1`=BoxV1-RF，`2`=BoxV1-EX，`3`=Box32-ANA，`4`=Box32-ANA-E |
 | 100-105 | 幽灵/保留段 | 与 SSID 保留段一致，供 JWT 客户端使用 |
 | 106-107 | 历史兼容段 | 仅保留读取/显示，不再作为正式新型号 |
 | 108-150 | 当前无效保留段 | 不再兼容 `110-113` |
@@ -256,8 +255,12 @@ DATA[2:10] = Unix 时间戳 (8字节，big-endian int64，毫秒)
 | 0x13 | dac_volume | 1 | uint8 | DAC 音量 (0-100) |
 | 0x14 | sql_active_high | 1 | uint8 | SQL 触发极性 (0=低电平触发, 1=高电平触发，仅 DevModel 2) |
 | 0x15 | ptt_active_high | 1 | uint8 | PTT 激活极性 (0=低电平发送, 1=高电平发送，仅 DevModel 2) |
+| 0x16 | oled_brightness | 1 | uint8 | OLED 屏幕亮度 (10-100%，10 步进，仅 DevModel 3/4) |
+| 0x17 | oled_sleep_s | 2 | big-endian uint16 | OLED 自动息屏秒数 (0=常亮，15-600s，15 秒步进，仅 DevModel 3/4) |
+| 0x18 | ble_enabled | 1 | uint8 | BLE HID PTT 开关 (0=关闭, 1=开启，仅 DevModel 3/4) |
+| 0x19 | ble_key | 1 | uint8 | BLE HID PTT 键码 (USB HID usage ID，默认 104=F13，仅 DevModel 3/4) |
 
-> `adc_gain_db / adc_volume / dac_volume` 是 ESP32 通用音频配置，适用于 BoxV1-RF (`DevModel=1`)、BoxV1-EX (`DevModel=2`) 及 Box32 系列 (`DevModel=3/4/5`)，不依赖 SA818 模块。
+> `adc_gain_db / adc_volume / dac_volume` 是 ESP32 通用音频配置，适用于 BoxV1-RF (`DevModel=1`)、BoxV1-EX (`DevModel=2`) 及 Box32 系列 (`DevModel=3/4`)，不依赖 SA818 模块。`oled_brightness / oled_sleep_s / ble_enabled / ble_key` 适用于 Box32 系列 (`DevModel=3/4`)，且不影响旧版设备或 `BoxV1` 型号。
 
 ### 频率配置约定
 

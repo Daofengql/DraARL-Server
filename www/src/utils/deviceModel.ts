@@ -22,8 +22,7 @@ const DEVICE_MODEL_DEFINITIONS: DeviceModelOption[] = [
   { value: 1, label: 'BoxV1-RF', icon: SettingsInputAntenna, selectable: true },
   { value: 2, label: 'BoxV1-EX', icon: Devices, selectable: true },
   { value: 3, label: 'Box32-ANA', icon: SettingsInputAntenna, selectable: true },
-  { value: 4, label: 'Box32-DIG', icon: Devices, selectable: true },
-  { value: 5, label: 'Box32-MIX', icon: SettingsInputAntenna, selectable: true },
+  { value: 4, label: 'Box32-ANA-E', icon: Devices, selectable: true },
   { value: 100, label: '微信小程序', icon: ChatBubble, selectable: true },
   { value: 101, label: 'Android 客户端', icon: Android, selectable: true },
   { value: 102, label: 'iOS 客户端', icon: PhoneIphone, selectable: true },
@@ -87,15 +86,19 @@ export function supportsFrequencyConfig(devModel: number): boolean {
   if (isPlatformOnlyDeviceModel(devModel)) {
     return false
   }
-  return devModel === 1
+  return devModel === 1 || devModel === 3
 }
 
 export function supportsAudioConfig(devModel: number): boolean {
-  return devModel === 1 || devModel === 2 || devModel === 3 || devModel === 5
+  return devModel === 1 || devModel === 2 || devModel === 3 || devModel === 4
 }
 
 export function supportsBoardIOPolarityConfig(devModel: number): boolean {
-  return devModel === 2 || devModel === 3 || devModel === 5
+  return devModel === 2
+}
+
+export function supportsBox32DeviceConfig(devModel: number): boolean {
+  return devModel === 3 || devModel === 4
 }
 
 export function supportsSystemConfig(devModel: number): boolean {
@@ -107,7 +110,7 @@ export function getDeviceConfigTabs(devModel: number): Array<{ key: DeviceConfig
     return [{ key: 'platform', label: '平台设置' }]
   }
 
-  if (devModel >= 2 && devModel <= 5) {
+  if (devModel === 2 || devModel === 4) {
     return [
       { key: 'system', label: '系统设置' },
       { key: 'platform', label: '平台设置' },

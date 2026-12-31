@@ -11,13 +11,17 @@ import (
 
 func TestValidateDeviceConfigValuesRequiresStrictNumericInput(t *testing.T) {
 	valid := map[string]string{
-		"rx_freq":      "439500000",
-		"tx_freq":      "439500000",
-		"sql_level":    "0",
-		"power_level":  "15",
-		"tx_bandwidth": "2",
-		"rx_ctcss":     "88.5",
-		"rx_tone_mode": "cdcss-n",
+		"rx_freq":         "439500000",
+		"tx_freq":         "439500000",
+		"sql_level":       "0",
+		"power_level":     "15",
+		"tx_bandwidth":    "2",
+		"rx_ctcss":        "88.5",
+		"rx_tone_mode":    "cdcss-n",
+		"oled_brightness": "80",
+		"oled_sleep_s":    "120",
+		"ble_enabled":     "1",
+		"ble_key":         "104",
 	}
 	if err := validateDeviceConfigValues(valid); err != nil {
 		t.Fatalf("valid configuration rejected: %v", err)
@@ -34,6 +38,12 @@ func TestValidateDeviceConfigValuesRequiresStrictNumericInput(t *testing.T) {
 		{name: "infinite ctcss", key: "tx_ctcss", value: "+Inf"},
 		{name: "float suffix", key: "rx_ctcss", value: "88.5junk"},
 		{name: "unknown tone mode", key: "tx_tone_mode", value: "invalid-mode"},
+		{name: "oled brightness too low", key: "oled_brightness", value: "0"},
+		{name: "oled brightness non-step", key: "oled_brightness", value: "55"},
+		{name: "oled sleep non-step", key: "oled_sleep_s", value: "20"},
+		{name: "oled sleep too high", key: "oled_sleep_s", value: "615"},
+		{name: "ble enabled invalid", key: "ble_enabled", value: "2"},
+		{name: "ble key unsupported", key: "ble_key", value: "85"},
 	}
 	for _, tc := range invalid {
 		t.Run(tc.name, func(t *testing.T) {

@@ -18,22 +18,44 @@ const (
 	ConfigKeyTxToneMode  = "tx_tone_mode"
 	ConfigKeyTxToneValue = "tx_tone_value"
 
-	ConfigKeyADCGainDB     = "adc_gain_db"
-	ConfigKeyADCVolume     = "adc_volume"
-	ConfigKeyDACVolume     = "dac_volume"
-	ConfigKeySQLActiveHigh = "sql_active_high"
-	ConfigKeyPTTActiveHigh = "ptt_active_high"
-	ADCGainMinDB           = 0
-	ADCGainMaxDB           = 24
-	ADCGainStepDB          = 3
-	ADCGainDefaultDB       = 18
-	AudioVolumeMin         = 0
-	AudioVolumeMax         = 100
-	ADCVolumeDefault       = 100
-	DACVolumeDefault       = 80
-	SQLActiveHighDefault   = false
-	PTTActiveHighDefault   = false
+	ConfigKeyADCGainDB      = "adc_gain_db"
+	ConfigKeyADCVolume      = "adc_volume"
+	ConfigKeyDACVolume      = "dac_volume"
+	ConfigKeySQLActiveHigh  = "sql_active_high"
+	ConfigKeyPTTActiveHigh  = "ptt_active_high"
+	ConfigKeyOLEDBrightness = "oled_brightness"
+	ConfigKeyOLEDSleepS     = "oled_sleep_s"
+	ConfigKeyBLEEnabled     = "ble_enabled"
+	ConfigKeyBLEKey         = "ble_key"
+	ADCGainMinDB            = 0
+	ADCGainMaxDB            = 24
+	ADCGainStepDB           = 3
+	ADCGainDefaultDB        = 18
+	AudioVolumeMin          = 0
+	AudioVolumeMax          = 100
+	ADCVolumeDefault        = 100
+	DACVolumeDefault        = 80
+	SQLActiveHighDefault    = false
+	PTTActiveHighDefault    = false
+	OLEDBrightnessMin       = 10
+	OLEDBrightnessMax       = 100
+	OLEDBrightnessStep      = 10
+	OLEDBrightnessDefault   = 50
+	OLEDSleepMinS           = 0
+	OLEDSleepMaxS           = 600
+	OLEDSleepStepS          = 15
+	OLEDSleepDefaultS       = 0
+	BLEEnabledDefault       = false
+	BLEKeyDefault           = 104 // F13 (0x68)
 )
+
+// IsValidBLEKey reports whether key is an allowed USB HID keyboard usage ID for Box32 BLE PTT.
+func IsValidBLEKey(key uint64) bool {
+	return (key >= 0x04 && key <= 0x2C) ||
+		(key >= 0x3A && key <= 0x45) ||
+		(key >= 0x4F && key <= 0x52) ||
+		(key >= 0x68 && key <= 0x73)
+}
 
 var dcsTonePattern = regexp.MustCompile(`^(\d{3})([NI])$`)
 
@@ -85,6 +107,18 @@ func NormalizeDeviceConfigs(configs map[string]string) map[string]string {
 	}
 	if value, ok := normalized[ConfigKeyPTTActiveHigh]; ok {
 		normalized[ConfigKeyPTTActiveHigh] = normalizeActiveHigh(value, PTTActiveHighDefault)
+	}
+	if value, ok := normalized[ConfigKeyOLEDBrightness]; ok {
+		normalized[ConfigKeyOLEDBrightness] = normalizeOLEDBrightness(value)
+	}
+	if value, ok := normalized[ConfigKeyOLEDSleepS]; ok {
+		normalized[ConfigKeyOLEDSleepS] = normalizeOLEDSleepS(value)
+	}
+	if value, ok := normalized[ConfigKeyBLEEnabled]; ok {
+		normalized[ConfigKeyBLEEnabled] = normalizeActiveHigh(value, BLEEnabledDefault)
+	}
+	if value, ok := normalized[ConfigKeyBLEKey]; ok {
+		normalized[ConfigKeyBLEKey] = normalizeBLEKey(value)
 	}
 
 	return normalized
@@ -304,6 +338,53 @@ func normalizeActiveHigh(raw string, defaultValue bool) string {
 		}
 		return "0"
 	}
+}
+
+func normalizeOLEDBrightness(raw string) string {
+	value, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil {
+		value = OLEDBrightnessDefault
+	}
+	if value < OLEDBrightnessMin {
+		value = OLEDBrightnessMin
+	}
+	if value > OLEDBrightnessMax {
+		value = OLEDBrightnessMax
+	}
+	value = ((value + OLEDBrightnessStep/2) / OLEDBrightnessStep) * OLEDBrightnessStep
+	if value < OLEDBrightnessMin {
+		value = OLEDBrightnessMin
+	}
+	if value > OLEDBrightnessMax {
+		value = OLEDBrightnessMax
+	}
+	return strconv.Itoa(value)
+}
+
+func normalizeOLEDSleepS(raw string) string {
+	value, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil {
+		value = OLEDSleepDefaultS
+	}
+	if value < OLEDSleepMinS {
+		value = OLEDSleepMinS
+	}
+	if value > OLEDSleepMaxS {
+		value = OLEDSleepMaxS
+	}
+	value = ((value + OLEDSleepStepS/2) / OLEDSleepStepS) * OLEDSleepStepS
+	if value > OLEDSleepMaxS {
+		value = OLEDSleepMaxS
+	}
+	return strconv.Itoa(value)
+}
+
+func normalizeBLEKey(raw string) string {
+	value, err := strconv.ParseUint(strings.TrimSpace(raw), 10, 8)
+	if err != nil || !IsValidBLEKey(uint64(value)) {
+		return strconv.Itoa(BLEKeyDefault)
+	}
+	return strconv.FormatUint(value, 10)
 }
 
 func toneModeToByte(mode string) byte {

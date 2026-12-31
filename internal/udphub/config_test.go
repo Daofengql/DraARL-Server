@@ -165,12 +165,16 @@ func TestObsoleteRFGuardTLVsAreIgnored(t *testing.T) {
 
 func TestAudioConfigsAreSupportedByESP32Profiles(t *testing.T) {
 	configs := map[string]string{
-		ConfigKeyADCGainDB:     "20",
-		ConfigKeyADCVolume:     "90",
-		ConfigKeyDACVolume:     "80",
-		ConfigKeySQLActiveHigh: "1",
-		ConfigKeyPTTActiveHigh: "1",
-		"rx_freq":              "439500000",
+		ConfigKeyADCGainDB:      "20",
+		ConfigKeyADCVolume:      "90",
+		ConfigKeyDACVolume:      "80",
+		ConfigKeySQLActiveHigh:  "1",
+		ConfigKeyPTTActiveHigh:  "1",
+		ConfigKeyOLEDBrightness: "74",
+		ConfigKeyOLEDSleepS:     "125",
+		ConfigKeyBLEEnabled:     "1",
+		ConfigKeyBLEKey:         "104",
+		"rx_freq":               "439500000",
 	}
 
 	sa818Configs := filterConfigsForDevice(&models.Device{
@@ -181,8 +185,10 @@ func TestAudioConfigsAreSupportedByESP32Profiles(t *testing.T) {
 		sa818Configs[ConfigKeyDACVolume] != "80" {
 		t.Fatalf("expected normalized audio configs for SA818 profile, got %#v", sa818Configs)
 	}
-	if _, ok := sa818Configs[ConfigKeySQLActiveHigh]; ok {
-		t.Fatalf("expected gpio polarity configs to be filtered for SA818 profile, got %#v", sa818Configs)
+	for _, excluded := range []string{ConfigKeySQLActiveHigh, ConfigKeyOLEDBrightness, ConfigKeyOLEDSleepS, ConfigKeyBLEEnabled, ConfigKeyBLEKey} {
+		if _, ok := sa818Configs[excluded]; ok {
+			t.Fatalf("expected %s to be filtered for SA818 profile, got %#v", excluded, sa818Configs)
+		}
 	}
 
 	noRadioConfigs := filterConfigsForDevice(&models.Device{
@@ -195,22 +201,85 @@ func TestAudioConfigsAreSupportedByESP32Profiles(t *testing.T) {
 		noRadioConfigs[ConfigKeyPTTActiveHigh] != "1" {
 		t.Fatalf("expected normalized audio configs for no-radio ESP32 profile, got %#v", noRadioConfigs)
 	}
-	if _, ok := noRadioConfigs["rx_freq"]; ok {
-		t.Fatalf("expected RF config to remain filtered for no-radio ESP32 profile, got %#v", noRadioConfigs)
+	for _, excluded := range []string{"rx_freq", ConfigKeyOLEDBrightness, ConfigKeyOLEDSleepS, ConfigKeyBLEEnabled, ConfigKeyBLEKey} {
+		if _, ok := noRadioConfigs[excluded]; ok {
+			t.Fatalf("expected %s to remain filtered for no-radio ESP32 profile, got %#v", excluded, noRadioConfigs)
+		}
 	}
 
-	for _, model := range []byte{protocol.DraARLDevModelBox32ANA, protocol.DraARLDevModelBox32MIX} {
-		filtered := filterConfigsForDevice(&models.Device{DevModel: model}, configs)
-		if len(filtered) != 5 || filtered[ConfigKeyADCGainDB] != "21" ||
-			filtered[ConfigKeySQLActiveHigh] != "1" || filtered[ConfigKeyPTTActiveHigh] != "1" {
-			t.Fatalf("expected Box32 analog audio and polarity configs for model %d, got %#v", model, filtered)
-		}
-		if _, ok := filtered["rx_freq"]; ok {
-			t.Fatalf("model %d received BoxV1 SA818 parameters", model)
+	box32AnaConfigs := filterConfigsForDevice(&models.Device{
+		DevModel: protocol.DraARLDevModelBox32ANA,
+	}, configs)
+	if box32AnaConfigs["rx_freq"] != "439500000" ||
+		box32AnaConfigs[ConfigKeyADCGainDB] != "21" ||
+		box32AnaConfigs[ConfigKeyADCVolume] != "90" ||
+		box32AnaConfigs[ConfigKeyDACVolume] != "80" ||
+		box32AnaConfigs[ConfigKeyOLEDBrightness] != "70" ||
+		box32AnaConfigs[ConfigKeyOLEDSleepS] != "120" ||
+		box32AnaConfigs[ConfigKeyBLEEnabled] != "1" ||
+		box32AnaConfigs[ConfigKeyBLEKey] != "104" {
+		t.Fatalf("expected radio, audio, and Box32 device configs for Box32-ANA, got %#v", box32AnaConfigs)
+	}
+	if _, ok := box32AnaConfigs[ConfigKeySQLActiveHigh]; ok {
+		t.Fatalf("expected gpio polarity configs to be filtered for Box32-ANA, got %#v", box32AnaConfigs)
+	}
+
+	box32AnaEConfigs := filterConfigsForDevice(&models.Device{
+		DevModel: protocol.DraARLDevModelBox32ANAE,
+	}, configs)
+	if len(box32AnaEConfigs) != 7 || box32AnaEConfigs[ConfigKeyADCGainDB] != "21" ||
+		box32AnaEConfigs[ConfigKeyADCVolume] != "90" || box32AnaEConfigs[ConfigKeyDACVolume] != "80" ||
+		box32AnaEConfigs[ConfigKeyOLEDBrightness] != "70" || box32AnaEConfigs[ConfigKeyOLEDSleepS] != "120" ||
+		box32AnaEConfigs[ConfigKeyBLEEnabled] != "1" || box32AnaEConfigs[ConfigKeyBLEKey] != "104" {
+		t.Fatalf("expected Box32-ANA-E audio/OLED/BLE configs only, got %#v", box32AnaEConfigs)
+	}
+	if _, ok := box32AnaEConfigs[ConfigKeySQLActiveHigh]; ok {
+		t.Fatalf("Box32-ANA-E must not expose SQL polarity config")
+	}
+	if _, ok := box32AnaEConfigs[ConfigKeyPTTActiveHigh]; ok {
+		t.Fatalf("Box32-ANA-E must not expose PTT polarity config")
+	}
+	if _, ok := box32AnaEConfigs["rx_freq"]; ok {
+		t.Fatalf("Box32-ANA-E received internal RF parameters")
+	}
+
+	reservedConfigs := filterConfigsForDevice(&models.Device{DevModel: 5}, configs)
+	if len(reservedConfigs) != 0 {
+		t.Fatalf("reserved model 5 must not expose config keys, got %#v", reservedConfigs)
+	}
+}
+
+func TestBox32DeviceConfigTLVRoundTrip(t *testing.T) {
+	input := map[string]string{
+		ConfigKeyADCGainDB:      "18",
+		ConfigKeyADCVolume:      "95",
+		ConfigKeyDACVolume:      "75",
+		ConfigKeyOLEDBrightness: "80",
+		ConfigKeyOLEDSleepS:     "300",
+		ConfigKeyBLEEnabled:     "1",
+		ConfigKeyBLEKey:         "104",
+	}
+	encoded, count := encodeTLV(input)
+	if count != 7 {
+		t.Fatalf("encoded count=%d, want 7", count)
+	}
+	decoded := decodeTLV(encoded)
+	for key, want := range input {
+		if decoded[key] != want {
+			t.Fatalf("round-trip mismatch for %s: got %q, want %q", key, decoded[key], want)
 		}
 	}
-	box32DigConfigs := filterConfigsForDevice(&models.Device{DevModel: protocol.DraARLDevModelBox32DIG}, configs)
-	if len(box32DigConfigs) != 0 {
-		t.Fatalf("Box32-DIG parameters must wait for MMDVM support, got %#v", box32DigConfigs)
+
+	// Reject out-of-range / invalid Box32 TLVs cleanly.
+	bad := decodeTLV([]byte{
+		TLVTypeOLEDBrightness, 1, 5,
+		TLVTypeOLEDSleepS, 2, 0x03, 0x00, // 768 > 600
+		TLVTypeBLEEnabled, 1, 2,
+		TLVTypeBLEKey, 1, 0x55, // invalid HID key
+	})
+	for _, key := range []string{ConfigKeyOLEDBrightness, ConfigKeyOLEDSleepS, ConfigKeyBLEEnabled, ConfigKeyBLEKey} {
+		if bad[key] != "" && bad[key] != "0" && bad[key] != "50" && bad[key] != "104" {
+			t.Fatalf("unexpected decoded value for invalid %s: %q", key, bad[key])
+		}
 	}
 }

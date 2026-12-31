@@ -13,6 +13,47 @@ export const ADC_VOLUME_DEFAULT = 100
 export const DAC_VOLUME_DEFAULT = 80
 export const SQL_ACTIVE_HIGH_DEFAULT = false
 export const PTT_ACTIVE_HIGH_DEFAULT = false
+export const OLED_BRIGHTNESS_MIN = 10
+export const OLED_BRIGHTNESS_MAX = 100
+export const OLED_BRIGHTNESS_STEP = 10
+export const OLED_BRIGHTNESS_DEFAULT = 50
+export const OLED_SLEEP_MIN_S = 0
+export const OLED_SLEEP_MAX_S = 600
+export const OLED_SLEEP_STEP_S = 15
+export const OLED_SLEEP_DEFAULT_S = 0
+export const BLE_ENABLED_DEFAULT = false
+export const BLE_KEY_DEFAULT = 104
+
+export const OLED_BRIGHTNESS_OPTIONS = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100] as const
+export const OLED_SLEEP_OPTIONS: Array<{ value: number; label: string }> = [
+  { value: 0, label: '常亮' },
+  { value: 15, label: '15 秒' },
+  { value: 30, label: '30 秒' },
+  { value: 45, label: '45 秒' },
+  { value: 60, label: '60 秒' },
+  { value: 90, label: '90 秒' },
+  { value: 120, label: '2 分钟' },
+  { value: 180, label: '3 分钟' },
+  { value: 300, label: '5 分钟' },
+  { value: 600, label: '10 分钟' },
+]
+
+export const BLE_KEY_OPTIONS: Array<{ value: number; label: string }> = [
+  ...Array.from({ length: 12 }, (_, i) => ({ value: 58 + i, label: `F${i + 1}` })),
+  ...Array.from({ length: 12 }, (_, i) => ({ value: 104 + i, label: `F${i + 13}` })),
+  ...Array.from({ length: 26 }, (_, i) => ({ value: 4 + i, label: String.fromCharCode(65 + i) })),
+  ...Array.from({ length: 9 }, (_, i) => ({ value: 30 + i, label: String(i + 1) })),
+  { value: 39, label: '0' },
+  { value: 44, label: '空格' },
+  { value: 40, label: 'Enter' },
+  { value: 41, label: 'Esc' },
+  { value: 42, label: 'Backspace' },
+  { value: 43, label: 'Tab' },
+  { value: 79, label: '右方向键' },
+  { value: 80, label: '左方向键' },
+  { value: 81, label: '下方向键' },
+  { value: 82, label: '上方向键' },
+]
 
 export interface ToneSelection {
   mode: ToneMode
@@ -33,6 +74,10 @@ export interface RadioConfigForm {
   dacVolume: number
   sqlActiveHigh: boolean
   pttActiveHigh: boolean
+  oledBrightness: number
+  oledSleepS: number
+  bleEnabled: boolean
+  bleKey: number
 }
 
 export interface FrequencyCardCapabilities {
@@ -123,11 +168,15 @@ export function getDefaultRadioConfig(): RadioConfigForm {
     dacVolume: DAC_VOLUME_DEFAULT,
     sqlActiveHigh: SQL_ACTIVE_HIGH_DEFAULT,
     pttActiveHigh: PTT_ACTIVE_HIGH_DEFAULT,
+    oledBrightness: OLED_BRIGHTNESS_DEFAULT,
+    oledSleepS: OLED_SLEEP_DEFAULT_S,
+    bleEnabled: BLE_ENABLED_DEFAULT,
+    bleKey: BLE_KEY_DEFAULT,
   }
 }
 
 export function resolveFrequencyCardProfile(devModel: number, cardId?: string | null): FrequencyCardProfile | null {
-  const resolvedCardId = cardId || (devModel === 1 ? DEFAULT_FREQUENCY_CARD_ID : null)
+  const resolvedCardId = cardId || ((devModel === 1 || devModel === 3) ? DEFAULT_FREQUENCY_CARD_ID : null)
   if (resolvedCardId === DEFAULT_FREQUENCY_CARD_ID) {
     return SA818_PROFILE
   }
@@ -294,6 +343,35 @@ export function normalizeActiveHigh(value?: string | boolean): boolean {
     default:
       return false
   }
+}
+
+export function normalizeOledBrightness(level: number): number {
+  if (!Number.isFinite(level)) {
+    return OLED_BRIGHTNESS_DEFAULT
+  }
+  const clamped = Math.max(OLED_BRIGHTNESS_MIN, Math.min(OLED_BRIGHTNESS_MAX, Math.round(level)))
+  return Math.max(OLED_BRIGHTNESS_MIN, Math.min(OLED_BRIGHTNESS_MAX, Math.round(clamped / OLED_BRIGHTNESS_STEP) * OLED_BRIGHTNESS_STEP))
+}
+
+export function normalizeOledSleepS(seconds: number): number {
+  if (!Number.isFinite(seconds)) {
+    return OLED_SLEEP_DEFAULT_S
+  }
+  const clamped = Math.max(OLED_SLEEP_MIN_S, Math.min(OLED_SLEEP_MAX_S, Math.round(seconds)))
+  return Math.min(OLED_SLEEP_MAX_S, Math.round(clamped / OLED_SLEEP_STEP_S) * OLED_SLEEP_STEP_S)
+}
+
+export function isValidBleKey(key: number): boolean {
+  return Number.isInteger(key) && (
+    (key >= 0x04 && key <= 0x2c) ||
+    (key >= 0x3a && key <= 0x45) ||
+    (key >= 0x4f && key <= 0x52) ||
+    (key >= 0x68 && key <= 0x73)
+  )
+}
+
+export function normalizeBleKey(key: number): number {
+  return isValidBleKey(key) ? key : BLE_KEY_DEFAULT
 }
 
 export function powerToLevel(power: PowerOption): '1' | '3' {

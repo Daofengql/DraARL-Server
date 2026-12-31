@@ -204,7 +204,7 @@ func GetDeviceModelName(devModel byte) string {
 	case protocol.DraARLDevModelUnknown:
 		return "Unknown"
 	case protocol.DraARLDevModelBoxV1RF, protocol.DraARLDevModelBoxV1EX,
-		protocol.DraARLDevModelBox32ANA, protocol.DraARLDevModelBox32DIG, protocol.DraARLDevModelBox32MIX:
+		protocol.DraARLDevModelBox32ANA, protocol.DraARLDevModelBox32ANAE:
 		return protocol.GetDevModelName(devModel)
 	case protocol.DraARLDevModelWeChatMini:
 		return "WeChatMini"

@@ -29,73 +29,84 @@ const (
 
 // TLV 配置项 Type 定义
 const (
-	TLVTypeRxFreq        byte = 0x01 // 接收频率 (8 bytes, big-endian uint64 Hz)
-	TLVTypeTxFreq        byte = 0x02 // 发射频率 (8 bytes, big-endian uint64 Hz)
-	TLVTypeRxCtcss       byte = 0x03 // 接收亚音 (4 bytes, big-endian float32 Hz, 0=关闭)
-	TLVTypeTxCtcss       byte = 0x04 // 发射亚音 (4 bytes, big-endian float32 Hz, 0=关闭)
-	TLVTypeSqlLevel      byte = 0x05 // 静噪等级 (1 byte, uint8 0-8)
-	TLVTypePowerLevel    byte = 0x06 // 功率等级 (1 byte, uint8 1=低, 3=高；历史 2 兼容映射为高)
-	TLVTypeTxBandwidth   byte = 0x07 // 发射带宽 (1 byte, uint8 1=窄带, 2=宽带)
-	TLVTypeRxToneMode    byte = 0x08 // 接收亚音类型 (1 byte, 0=OFF,1=CTCSS,2=CDCSS_N,3=CDCSS_I)
-	TLVTypeRxToneValue   byte = 0x09 // 接收亚音值 (8 bytes, ASCII, 如 88.5/023)
-	TLVTypeTxToneMode    byte = 0x0A // 发射亚音类型 (1 byte, 0=OFF,1=CTCSS,2=CDCSS_N,3=CDCSS_I)
-	TLVTypeTxToneValue   byte = 0x0B // 发射亚音值 (8 bytes, ASCII, 如 88.5/023)
-	TLVTypeTimestamp     byte = 0x10 // 时间戳 (8 bytes, big-endian int64 Unix毫秒)
-	TLVTypeADCGainDB     byte = 0x11 // ADC 增益 (1 byte, uint8 0-24 dB)
-	TLVTypeADCVolume     byte = 0x12 // ADC 音量 (1 byte, uint8 0-100)
-	TLVTypeDACVolume     byte = 0x13 // DAC 音量 (1 byte, uint8 0-100)
-	TLVTypeSQLActiveHigh byte = 0x14 // SQL 触发极性 (1 byte, uint8 0=低有效,1=高有效)
-	TLVTypePTTActiveHigh byte = 0x15 // PTT 激活极性 (1 byte, uint8 0=低有效,1=高有效)
+	TLVTypeRxFreq         byte = 0x01 // 接收频率 (8 bytes, big-endian uint64 Hz)
+	TLVTypeTxFreq         byte = 0x02 // 发射频率 (8 bytes, big-endian uint64 Hz)
+	TLVTypeRxCtcss        byte = 0x03 // 接收亚音 (4 bytes, big-endian float32 Hz, 0=关闭)
+	TLVTypeTxCtcss        byte = 0x04 // 发射亚音 (4 bytes, big-endian float32 Hz, 0=关闭)
+	TLVTypeSqlLevel       byte = 0x05 // 静噪等级 (1 byte, uint8 0-8)
+	TLVTypePowerLevel     byte = 0x06 // 功率等级 (1 byte, uint8 1=低, 3=高；历史 2 兼容映射为高)
+	TLVTypeTxBandwidth    byte = 0x07 // 发射带宽 (1 byte, uint8 1=窄带, 2=宽带)
+	TLVTypeRxToneMode     byte = 0x08 // 接收亚音类型 (1 byte, 0=OFF,1=CTCSS,2=CDCSS_N,3=CDCSS_I)
+	TLVTypeRxToneValue    byte = 0x09 // 接收亚音值 (8 bytes, ASCII, 如 88.5/023)
+	TLVTypeTxToneMode     byte = 0x0A // 发射亚音类型 (1 byte, 0=OFF,1=CTCSS,2=CDCSS_N,3=CDCSS_I)
+	TLVTypeTxToneValue    byte = 0x0B // 发射亚音值 (8 bytes, ASCII, 如 88.5/023)
+	TLVTypeTimestamp      byte = 0x10 // 时间戳 (8 bytes, big-endian int64 Unix毫秒)
+	TLVTypeADCGainDB      byte = 0x11 // ADC 增益 (1 byte, uint8 0-24 dB)
+	TLVTypeADCVolume      byte = 0x12 // ADC 音量 (1 byte, uint8 0-100)
+	TLVTypeDACVolume      byte = 0x13 // DAC 音量 (1 byte, uint8 0-100)
+	TLVTypeSQLActiveHigh  byte = 0x14 // SQL 触发极性 (1 byte, uint8 0=低有效,1=高有效)
+	TLVTypePTTActiveHigh  byte = 0x15 // PTT 激活极性 (1 byte, uint8 0=低有效,1=高有效)
+	TLVTypeOLEDBrightness byte = 0x16 // OLED 屏幕亮度 (1 byte, uint8 10-100%, 步进 10)
+	TLVTypeOLEDSleepS     byte = 0x17 // OLED 自动息屏秒数 (2 bytes, big-endian uint16 0-600, 步进 15)
+	TLVTypeBLEEnabled     byte = 0x18 // BLE PTT 开关 (1 byte, uint8 0=关闭, 1=开启)
+	TLVTypeBLEKey         byte = 0x19 // BLE PTT HID 键码 (1 byte, uint8 USB HID usage ID)
 )
 
 // 配置键名映射 (TLV Type -> 数据库 Key)
 var tlvTypeToKeyMap = map[byte]string{
-	TLVTypeRxFreq:        "rx_freq",
-	TLVTypeTxFreq:        "tx_freq",
-	TLVTypeRxCtcss:       "rx_ctcss",
-	TLVTypeTxCtcss:       "tx_ctcss",
-	TLVTypeSqlLevel:      "sql_level",
-	TLVTypePowerLevel:    "power_level",
-	TLVTypeTxBandwidth:   "tx_bandwidth",
-	TLVTypeRxToneMode:    ConfigKeyRxToneMode,
-	TLVTypeRxToneValue:   ConfigKeyRxToneValue,
-	TLVTypeTxToneMode:    ConfigKeyTxToneMode,
-	TLVTypeTxToneValue:   ConfigKeyTxToneValue,
-	TLVTypeTimestamp:     "timestamp",
-	TLVTypeADCGainDB:     ConfigKeyADCGainDB,
-	TLVTypeADCVolume:     ConfigKeyADCVolume,
-	TLVTypeDACVolume:     ConfigKeyDACVolume,
-	TLVTypeSQLActiveHigh: ConfigKeySQLActiveHigh,
-	TLVTypePTTActiveHigh: ConfigKeyPTTActiveHigh,
+	TLVTypeRxFreq:         "rx_freq",
+	TLVTypeTxFreq:         "tx_freq",
+	TLVTypeRxCtcss:        "rx_ctcss",
+	TLVTypeTxCtcss:        "tx_ctcss",
+	TLVTypeSqlLevel:       "sql_level",
+	TLVTypePowerLevel:     "power_level",
+	TLVTypeTxBandwidth:    "tx_bandwidth",
+	TLVTypeRxToneMode:     ConfigKeyRxToneMode,
+	TLVTypeRxToneValue:    ConfigKeyRxToneValue,
+	TLVTypeTxToneMode:     ConfigKeyTxToneMode,
+	TLVTypeTxToneValue:    ConfigKeyTxToneValue,
+	TLVTypeTimestamp:      "timestamp",
+	TLVTypeADCGainDB:      ConfigKeyADCGainDB,
+	TLVTypeADCVolume:      ConfigKeyADCVolume,
+	TLVTypeDACVolume:      ConfigKeyDACVolume,
+	TLVTypeSQLActiveHigh:  ConfigKeySQLActiveHigh,
+	TLVTypePTTActiveHigh:  ConfigKeyPTTActiveHigh,
+	TLVTypeOLEDBrightness: ConfigKeyOLEDBrightness,
+	TLVTypeOLEDSleepS:     ConfigKeyOLEDSleepS,
+	TLVTypeBLEEnabled:     ConfigKeyBLEEnabled,
+	TLVTypeBLEKey:         ConfigKeyBLEKey,
 }
 
 // 配置键名反向映射 (数据库 Key -> TLV Type)
 var keyToTlvTypeMap = map[string]byte{
-	"rx_freq":              TLVTypeRxFreq,
-	"tx_freq":              TLVTypeTxFreq,
-	"rx_ctcss":             TLVTypeRxCtcss,
-	"tx_ctcss":             TLVTypeTxCtcss,
-	"sql_level":            TLVTypeSqlLevel,
-	"power_level":          TLVTypePowerLevel,
-	"tx_bandwidth":         TLVTypeTxBandwidth,
-	ConfigKeyRxToneMode:    TLVTypeRxToneMode,
-	ConfigKeyRxToneValue:   TLVTypeRxToneValue,
-	ConfigKeyTxToneMode:    TLVTypeTxToneMode,
-	ConfigKeyTxToneValue:   TLVTypeTxToneValue,
-	"timestamp":            TLVTypeTimestamp,
-	ConfigKeyADCGainDB:     TLVTypeADCGainDB,
-	ConfigKeyADCVolume:     TLVTypeADCVolume,
-	ConfigKeyDACVolume:     TLVTypeDACVolume,
-	ConfigKeySQLActiveHigh: TLVTypeSQLActiveHigh,
-	ConfigKeyPTTActiveHigh: TLVTypePTTActiveHigh,
+	"rx_freq":               TLVTypeRxFreq,
+	"tx_freq":               TLVTypeTxFreq,
+	"rx_ctcss":              TLVTypeRxCtcss,
+	"tx_ctcss":              TLVTypeTxCtcss,
+	"sql_level":             TLVTypeSqlLevel,
+	"power_level":           TLVTypePowerLevel,
+	"tx_bandwidth":          TLVTypeTxBandwidth,
+	ConfigKeyRxToneMode:     TLVTypeRxToneMode,
+	ConfigKeyRxToneValue:    TLVTypeRxToneValue,
+	ConfigKeyTxToneMode:     TLVTypeTxToneMode,
+	ConfigKeyTxToneValue:    TLVTypeTxToneValue,
+	"timestamp":             TLVTypeTimestamp,
+	ConfigKeyADCGainDB:      TLVTypeADCGainDB,
+	ConfigKeyADCVolume:      TLVTypeADCVolume,
+	ConfigKeyDACVolume:      TLVTypeDACVolume,
+	ConfigKeySQLActiveHigh:  TLVTypeSQLActiveHigh,
+	ConfigKeyPTTActiveHigh:  TLVTypePTTActiveHigh,
+	ConfigKeyOLEDBrightness: TLVTypeOLEDBrightness,
+	ConfigKeyOLEDSleepS:     TLVTypeOLEDSleepS,
+	ConfigKeyBLEEnabled:     TLVTypeBLEEnabled,
+	ConfigKeyBLEKey:         TLVTypeBLEKey,
 }
 
 const (
-	deviceConfigProfileSA818         = "sa818-radio-v1"
-	deviceConfigProfileBoxV1EXAudio  = "esp32-no-radio-audio-v1"
-	deviceConfigProfileBox32ANAAudio = "box32-ana-audio-v1"
-	deviceConfigProfileBox32DIG      = "box32-dig-v1"
-	deviceConfigProfileBox32MIXAudio = "box32-mix-audio-v1"
+	deviceConfigProfileSA818          = "sa818-radio-v1"
+	deviceConfigProfileBoxV1EXAudio   = "esp32-no-radio-audio-v1"
+	deviceConfigProfileBox32ANARadio  = "box32-ana-radio-v1"
+	deviceConfigProfileBox32ANAEAudio = "box32-ana-e-audio-v1"
 )
 
 var deviceConfigProfileAllowedKeys = map[string]map[string]struct{}{
@@ -122,21 +133,34 @@ var deviceConfigProfileAllowedKeys = map[string]map[string]struct{}{
 		ConfigKeySQLActiveHigh: {},
 		ConfigKeyPTTActiveHigh: {},
 	},
-	deviceConfigProfileBox32ANAAudio: {
-		ConfigKeyADCGainDB:     {},
-		ConfigKeyADCVolume:     {},
-		ConfigKeyDACVolume:     {},
-		ConfigKeySQLActiveHigh: {},
-		ConfigKeyPTTActiveHigh: {},
+	deviceConfigProfileBox32ANARadio: {
+		"rx_freq":               {},
+		"tx_freq":               {},
+		"rx_ctcss":              {},
+		"tx_ctcss":              {},
+		ConfigKeyRxToneMode:     {},
+		ConfigKeyRxToneValue:    {},
+		ConfigKeyTxToneMode:     {},
+		ConfigKeyTxToneValue:    {},
+		"sql_level":             {},
+		"power_level":           {},
+		"tx_bandwidth":          {},
+		ConfigKeyADCGainDB:      {},
+		ConfigKeyADCVolume:      {},
+		ConfigKeyDACVolume:      {},
+		ConfigKeyOLEDBrightness: {},
+		ConfigKeyOLEDSleepS:     {},
+		ConfigKeyBLEEnabled:     {},
+		ConfigKeyBLEKey:         {},
 	},
-	// Digital parameters are reserved until the MMDVM implementation exists.
-	deviceConfigProfileBox32DIG: {},
-	deviceConfigProfileBox32MIXAudio: {
-		ConfigKeyADCGainDB:     {},
-		ConfigKeyADCVolume:     {},
-		ConfigKeyDACVolume:     {},
-		ConfigKeySQLActiveHigh: {},
-		ConfigKeyPTTActiveHigh: {},
+	deviceConfigProfileBox32ANAEAudio: {
+		ConfigKeyADCGainDB:      {},
+		ConfigKeyADCVolume:      {},
+		ConfigKeyDACVolume:      {},
+		ConfigKeyOLEDBrightness: {},
+		ConfigKeyOLEDSleepS:     {},
+		ConfigKeyBLEEnabled:     {},
+		ConfigKeyBLEKey:         {},
 	},
 }
 
@@ -155,11 +179,9 @@ func DeviceConfigProfile(devModel int) string {
 	case int(protocol.DraARLDevModelBoxV1EX):
 		return deviceConfigProfileBoxV1EXAudio
 	case int(protocol.DraARLDevModelBox32ANA):
-		return deviceConfigProfileBox32ANAAudio
-	case int(protocol.DraARLDevModelBox32DIG):
-		return deviceConfigProfileBox32DIG
-	case int(protocol.DraARLDevModelBox32MIX):
-		return deviceConfigProfileBox32MIXAudio
+		return deviceConfigProfileBox32ANARadio
+	case int(protocol.DraARLDevModelBox32ANAE):
+		return deviceConfigProfileBox32ANAEAudio
 	default:
 		return ""
 	}
@@ -210,23 +232,27 @@ func filterConfigsForDevice(dev *models.Device, configs map[string]string) map[s
 
 // TLV 长度定义
 var tlvLengthMap = map[byte]int{
-	TLVTypeRxFreq:        8,
-	TLVTypeTxFreq:        8,
-	TLVTypeRxCtcss:       4,
-	TLVTypeTxCtcss:       4,
-	TLVTypeSqlLevel:      1,
-	TLVTypePowerLevel:    1,
-	TLVTypeTxBandwidth:   1,
-	TLVTypeRxToneMode:    1,
-	TLVTypeRxToneValue:   8,
-	TLVTypeTxToneMode:    1,
-	TLVTypeTxToneValue:   8,
-	TLVTypeTimestamp:     8,
-	TLVTypeADCGainDB:     1,
-	TLVTypeADCVolume:     1,
-	TLVTypeDACVolume:     1,
-	TLVTypeSQLActiveHigh: 1,
-	TLVTypePTTActiveHigh: 1,
+	TLVTypeRxFreq:         8,
+	TLVTypeTxFreq:         8,
+	TLVTypeRxCtcss:        4,
+	TLVTypeTxCtcss:        4,
+	TLVTypeSqlLevel:       1,
+	TLVTypePowerLevel:     1,
+	TLVTypeTxBandwidth:    1,
+	TLVTypeRxToneMode:     1,
+	TLVTypeRxToneValue:    8,
+	TLVTypeTxToneMode:     1,
+	TLVTypeTxToneValue:    8,
+	TLVTypeTimestamp:      8,
+	TLVTypeADCGainDB:      1,
+	TLVTypeADCVolume:      1,
+	TLVTypeDACVolume:      1,
+	TLVTypeSQLActiveHigh:  1,
+	TLVTypePTTActiveHigh:  1,
+	TLVTypeOLEDBrightness: 1,
+	TLVTypeOLEDSleepS:     2,
+	TLVTypeBLEEnabled:     1,
+	TLVTypeBLEKey:         1,
 }
 
 // DeviceConfig 设备配置结构体（用于内存表示）
@@ -328,13 +354,24 @@ func encodeTLVValue(tlvType byte, value string) ([]byte, bool) {
 
 	case TLVTypeSqlLevel, TLVTypePowerLevel, TLVTypeTxBandwidth,
 		TLVTypeADCGainDB, TLVTypeADCVolume, TLVTypeDACVolume,
-		TLVTypeSQLActiveHigh, TLVTypePTTActiveHigh:
+		TLVTypeSQLActiveHigh, TLVTypePTTActiveHigh,
+		TLVTypeOLEDBrightness, TLVTypeBLEEnabled, TLVTypeBLEKey:
 		// 1 byte, uint8
 		var val uint8
 		if _, err := fmt.Sscanf(value, "%d", &val); err != nil {
 			return nil, false
 		}
 		return []byte{val}, true
+
+	case TLVTypeOLEDSleepS:
+		// 2 bytes, big-endian uint16
+		var val uint16
+		if _, err := fmt.Sscanf(value, "%d", &val); err != nil {
+			return nil, false
+		}
+		buf := make([]byte, 2)
+		binary.BigEndian.PutUint16(buf, val)
+		return buf, true
 
 	case TLVTypeRxToneMode, TLVTypeTxToneMode:
 		mode := normalizeToneMode(value)
@@ -441,6 +478,34 @@ func decodeTLVValue(tlvType byte, data []byte) (string, bool) {
 		TLVTypeSQLActiveHigh, TLVTypePTTActiveHigh:
 		// 1 byte, uint8
 		if len(data) != 1 {
+			return "", false
+		}
+		return fmt.Sprintf("%d", data[0]), true
+
+	case TLVTypeOLEDBrightness:
+		if len(data) != 1 || data[0] < OLEDBrightnessMin || data[0] > OLEDBrightnessMax {
+			return "", false
+		}
+		return fmt.Sprintf("%d", data[0]), true
+
+	case TLVTypeOLEDSleepS:
+		if len(data) != 2 {
+			return "", false
+		}
+		sleepS := binary.BigEndian.Uint16(data)
+		if sleepS > OLEDSleepMaxS {
+			return "", false
+		}
+		return fmt.Sprintf("%d", sleepS), true
+
+	case TLVTypeBLEEnabled:
+		if len(data) != 1 || data[0] > 1 {
+			return "", false
+		}
+		return fmt.Sprintf("%d", data[0]), true
+
+	case TLVTypeBLEKey:
+		if len(data) != 1 || !IsValidBLEKey(uint64(data[0])) {
 			return "", false
 		}
 		return fmt.Sprintf("%d", data[0]), true

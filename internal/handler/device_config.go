@@ -79,22 +79,26 @@ func GetDeviceConfig(c *gin.Context) {
 
 // UpdateDeviceConfigRequest 更新设备配置请求
 type UpdateDeviceConfigRequest struct {
-	RxFreq        *string `json:"rx_freq"`         // 接收频率 (Hz)
-	TxFreq        *string `json:"tx_freq"`         // 发射频率 (Hz)
-	RxCtcss       *string `json:"rx_ctcss"`        // 接收亚音旧字段 (Hz, 0=关闭)
-	TxCtcss       *string `json:"tx_ctcss"`        // 发射亚音旧字段 (Hz, 0=关闭)
-	RxToneMode    *string `json:"rx_tone_mode"`    // 接收亚音类型 (off/ctcss/cdcss_n/cdcss_i)
-	RxToneValue   *string `json:"rx_tone_value"`   // 接收亚音值 (88.5/023)
-	TxToneMode    *string `json:"tx_tone_mode"`    // 发射亚音类型 (off/ctcss/cdcss_n/cdcss_i)
-	TxToneValue   *string `json:"tx_tone_value"`   // 发射亚音值 (88.5/023)
-	SqlLevel      *string `json:"sql_level"`       // 静噪等级 (0-8)
-	PowerLevel    *string `json:"power_level"`     // 功率等级 (1=低, 3=高)
-	TxBandwidth   *string `json:"tx_bandwidth"`    // 发射带宽 (1=窄带, 2=宽带)
-	ADCGainDB     *string `json:"adc_gain_db"`     // ADC 增益 (0-24 dB)
-	ADCVolume     *string `json:"adc_volume"`      // ADC 音量 (0-100)
-	DACVolume     *string `json:"dac_volume"`      // DAC 音量 (0-100)
-	SQLActiveHigh *string `json:"sql_active_high"` // SQL 触发极性 (0=低有效, 1=高有效)
-	PTTActiveHigh *string `json:"ptt_active_high"` // PTT 激活极性 (0=低有效, 1=高有效)
+	RxFreq         *string `json:"rx_freq"`         // 接收频率 (Hz)
+	TxFreq         *string `json:"tx_freq"`         // 发射频率 (Hz)
+	RxCtcss        *string `json:"rx_ctcss"`        // 接收亚音旧字段 (Hz, 0=关闭)
+	TxCtcss        *string `json:"tx_ctcss"`        // 发射亚音旧字段 (Hz, 0=关闭)
+	RxToneMode     *string `json:"rx_tone_mode"`    // 接收亚音类型 (off/ctcss/cdcss_n/cdcss_i)
+	RxToneValue    *string `json:"rx_tone_value"`   // 接收亚音值 (88.5/023)
+	TxToneMode     *string `json:"tx_tone_mode"`    // 发射亚音类型 (off/ctcss/cdcss_n/cdcss_i)
+	TxToneValue    *string `json:"tx_tone_value"`   // 发射亚音值 (88.5/023)
+	SqlLevel       *string `json:"sql_level"`       // 静噪等级 (0-8)
+	PowerLevel     *string `json:"power_level"`     // 功率等级 (1=低, 3=高)
+	TxBandwidth    *string `json:"tx_bandwidth"`    // 发射带宽 (1=窄带, 2=宽带)
+	ADCGainDB      *string `json:"adc_gain_db"`     // ADC 增益 (0-24 dB)
+	ADCVolume      *string `json:"adc_volume"`      // ADC 音量 (0-100)
+	DACVolume      *string `json:"dac_volume"`      // DAC 音量 (0-100)
+	SQLActiveHigh  *string `json:"sql_active_high"` // SQL 触发极性 (0=低有效, 1=高有效)
+	PTTActiveHigh  *string `json:"ptt_active_high"` // PTT 激活极性 (0=低有效, 1=高有效)
+	OLEDBrightness *string `json:"oled_brightness"` // OLED 亮度 (10-100%, 步进 10)
+	OLEDSleepS     *string `json:"oled_sleep_s"`    // OLED 自动息屏秒数 (0-600, 步进 15)
+	BLEEnabled     *string `json:"ble_enabled"`     // BLE PTT 开关 (0=关, 1=开)
+	BLEKey         *string `json:"ble_key"`         // BLE PTT HID 键码
 }
 
 // UpdateDeviceConfig 更新设备配置
@@ -196,6 +200,18 @@ func UpdateDeviceConfig(c *gin.Context) {
 	}
 	if req.PTTActiveHigh != nil {
 		configs[udphub.ConfigKeyPTTActiveHigh] = *req.PTTActiveHigh
+	}
+	if req.OLEDBrightness != nil {
+		configs[udphub.ConfigKeyOLEDBrightness] = *req.OLEDBrightness
+	}
+	if req.OLEDSleepS != nil {
+		configs[udphub.ConfigKeyOLEDSleepS] = *req.OLEDSleepS
+	}
+	if req.BLEEnabled != nil {
+		configs[udphub.ConfigKeyBLEEnabled] = *req.BLEEnabled
+	}
+	if req.BLEKey != nil {
+		configs[udphub.ConfigKeyBLEKey] = *req.BLEKey
 	}
 
 	if len(configs) == 0 {
@@ -413,9 +429,24 @@ func validateDeviceConfigValues(configs map[string]string) error {
 			if _, ok := parseUintInRange(value, 0, 3); !ok {
 				return fmt.Errorf("%s 必须是 0-3 之间的整数", key)
 			}
-		case udphub.ConfigKeySQLActiveHigh, udphub.ConfigKeyPTTActiveHigh:
+		case udphub.ConfigKeySQLActiveHigh, udphub.ConfigKeyPTTActiveHigh, udphub.ConfigKeyBLEEnabled:
 			if _, ok := parseUintInRange(value, 0, 1); !ok {
 				return fmt.Errorf("%s 必须是 0 或 1", key)
+			}
+		case udphub.ConfigKeyOLEDBrightness:
+			v, ok := parseUintInRange(value, udphub.OLEDBrightnessMin, udphub.OLEDBrightnessMax)
+			if !ok || v%udphub.OLEDBrightnessStep != 0 {
+				return fmt.Errorf("%s 必须是 10-100 之间且为 10 步进的整数", key)
+			}
+		case udphub.ConfigKeyOLEDSleepS:
+			v, ok := parseUintInRange(value, udphub.OLEDSleepMinS, udphub.OLEDSleepMaxS)
+			if !ok || v%udphub.OLEDSleepStepS != 0 {
+				return fmt.Errorf("%s 必须是 0-600 之间且为 15 步进的整数(秒)", key)
+			}
+		case udphub.ConfigKeyBLEKey:
+			v, ok := parseUintInRange(value, 0x04, 0x73)
+			if !ok || !udphub.IsValidBLEKey(v) {
+				return fmt.Errorf("%s 不是受支持的 BLE HID 键码", key)
 			}
 		case udphub.ConfigKeyADCGainDB:
 			if _, ok := parseUintInRange(value, 0, 24); !ok {

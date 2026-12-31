@@ -240,4 +240,8 @@ export interface DeviceConfig {
   dac_volume?: string                  // DAC 音量 (0-100)
   sql_active_high?: string             // SQL 触发极性 (0=低有效, 1=高有效)
   ptt_active_high?: string             // PTT 激活极性 (0=低有效, 1=高有效)
+  oled_brightness?: string             // OLED 亮度 (10-100%, 步进 10)
+  oled_sleep_s?: string                // OLED 自动息屏秒数 (0-600, 步进 15)
+  ble_enabled?: string                 // BLE PTT 开关 (0=关, 1=开)
+  ble_key?: string                     // BLE PTT HID 键码
 }

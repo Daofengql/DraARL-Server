@@ -24,6 +24,7 @@ import {
   getDeviceConfigTabs,
   supportsAudioConfig,
   supportsBoardIOPolarityConfig,
+  supportsBox32DeviceConfig,
 } from '../../utils/deviceModel'
 import {
   bandwidthToLevel,
@@ -39,6 +40,9 @@ import {
   normalizeAdcGainDb,
   normalizeAudioVolume,
   normalizeActiveHigh,
+  normalizeBleKey,
+  normalizeOledBrightness,
+  normalizeOledSleepS,
   powerToLevel,
   toneSelectionToLegacyValue,
   toneSelectionToToneValue,
@@ -127,6 +131,10 @@ export function ParamConfigDialog({
         dacVolume: normalizeAudioVolume(Number(config.dac_volume), DAC_VOLUME_DEFAULT),
         sqlActiveHigh: normalizeActiveHigh(config.sql_active_high),
         pttActiveHigh: normalizeActiveHigh(config.ptt_active_high),
+        oledBrightness: normalizeOledBrightness(Number(config.oled_brightness)),
+        oledSleepS: normalizeOledSleepS(Number(config.oled_sleep_s)),
+        bleEnabled: normalizeActiveHigh(config.ble_enabled),
+        bleKey: normalizeBleKey(Number(config.ble_key)),
       })
       setConfigLoaded(true)
     } catch (error) {
@@ -223,6 +231,12 @@ export function ParamConfigDialog({
         sql_active_high: radioConfig.sqlActiveHigh ? '1' : '0',
         ptt_active_high: radioConfig.pttActiveHigh ? '1' : '0',
       } : {}),
+      ...(supportsBox32DeviceConfig(deviceModel) ? {
+        oled_brightness: String(normalizeOledBrightness(radioConfig.oledBrightness)),
+        oled_sleep_s: String(normalizeOledSleepS(radioConfig.oledSleepS)),
+        ble_enabled: radioConfig.bleEnabled ? '1' : '0',
+        ble_key: String(normalizeBleKey(radioConfig.bleKey)),
+      } : {}),
     })
   }
 
@@ -309,6 +323,7 @@ export function ParamConfigDialog({
                 value={radioConfig}
                 onChange={setRadioConfig}
                 showIOPolarity={supportsBoardIOPolarityConfig(deviceModel)}
+                showBox32Settings={supportsBox32DeviceConfig(deviceModel)}
               />
             ) : (
               <Alert severity="info">当前设备型号暂无可配置的系统参数。</Alert>

@@ -96,6 +96,18 @@ func AdminUpdateDeviceConfig(c *gin.Context) {
 	if req.PTTActiveHigh != nil {
 		configs[udphub.ConfigKeyPTTActiveHigh] = *req.PTTActiveHigh
 	}
+	if req.OLEDBrightness != nil {
+		configs[udphub.ConfigKeyOLEDBrightness] = *req.OLEDBrightness
+	}
+	if req.OLEDSleepS != nil {
+		configs[udphub.ConfigKeyOLEDSleepS] = *req.OLEDSleepS
+	}
+	if req.BLEEnabled != nil {
+		configs[udphub.ConfigKeyBLEEnabled] = *req.BLEEnabled
+	}
+	if req.BLEKey != nil {
+		configs[udphub.ConfigKeyBLEKey] = *req.BLEKey
+	}
 
 	if len(configs) == 0 {
 		writeErrorResponse(c, http.StatusBadRequest, gin.H{

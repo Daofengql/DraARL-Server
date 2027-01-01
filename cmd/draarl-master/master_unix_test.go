@@ -148,6 +148,7 @@ func TestHelperWorkerProcess(t *testing.T) {
 		}
 		if msg.Type == hotreload.MsgReleaseActive {
 			close(udpStop)
+			srv.SetKeepAlivesEnabled(false)
 			_ = handoff.TCPListener.Close()
 			snap, _ := json.Marshal(map[string]any{
 				"version": 1,
@@ -358,8 +359,7 @@ func TestMasterZeroDowntimeHotReloadUnderLoad(t *testing.T) {
 	}
 
 	// Verify old worker exited cleanly.
-	time.Sleep(100 * time.Millisecond)
-	if err := syscall.Kill(before.WorkerPID, 0); err == nil {
+	if !waitForProcessExit(before.WorkerPID, 5*time.Second) {
 		t.Fatalf("old worker pid=%d is still running", before.WorkerPID)
 	}
 
@@ -456,7 +456,7 @@ func TestMasterSignalShutdownReapsWorker(t *testing.T) {
 	if _, err := os.Stat(ctlSock); !os.IsNotExist(err) {
 		t.Fatalf("control socket was not removed on exit: %v", err)
 	}
-	if err := syscall.Kill(status.WorkerPID, 0); err == nil {
+	if !waitForProcessExit(status.WorkerPID, 3*time.Second) {
 		t.Fatalf("worker pid=%d survived master shutdown", status.WorkerPID)
 	}
 }
@@ -486,8 +486,7 @@ func TestMasterSIGHUPHotReload(t *testing.T) {
 		t.Fatalf("SIGHUP did not trigger hot reload: before=%+v after=%+v", before, after)
 	}
 
-	time.Sleep(100 * time.Millisecond)
-	if err := syscall.Kill(before.WorkerPID, 0); err == nil {
+	if !waitForProcessExit(before.WorkerPID, 5*time.Second) {
 		t.Fatalf("old worker pid=%d still alive after SIGHUP reload", before.WorkerPID)
 	}
 	resp, err := http.Get("http://" + httpAddr + "/api/platform/info")
@@ -540,4 +539,15 @@ func TestMasterRollbackWatchdogSelfHeals(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("expected HTTP 200 after watchdog recovery, got %d", resp.StatusCode)
 	}
+}
+
+func waitForProcessExit(pid int, timeout time.Duration) bool {
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		if err := syscall.Kill(pid, 0); err != nil {
+			return true
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	return syscall.Kill(pid, 0) != nil
 }

@@ -56,7 +56,10 @@ func (w *managedWorker) killAndWait() {
 	}
 	_ = w.cmd.Process.Kill()
 	select {
-	case <-w.exited:
+	case err := <-w.exited:
+		if err != nil {
+			log.Printf("[master] killed worker pid=%d exited: %v", w.cmd.Process.Pid, err)
+		}
 	case <-time.After(5 * time.Second):
 	}
 	_ = w.ctl.Close()
@@ -847,18 +850,26 @@ func (d *masterDaemon) drainAndStop(worker *managedWorker, drainTimeout time.Dur
 		DrainTimeoutMS: int(drainTimeout.Milliseconds()),
 	})
 	select {
-	case <-worker.exited:
+	case err := <-worker.exited:
+		if err != nil {
+			log.Printf("[master] drained worker exited with error: %v", err)
+		}
 	case <-time.After(drainTimeout + 5*time.Second):
 		if worker.cmd != nil && worker.cmd.Process != nil {
 			_ = worker.cmd.Process.Signal(syscall.SIGTERM)
 		}
 		select {
-		case <-worker.exited:
+		case err := <-worker.exited:
+			if err != nil {
+				log.Printf("[master] terminated worker exited with error: %v", err)
+			}
 		case <-time.After(3 * time.Second):
 			if worker.cmd != nil && worker.cmd.Process != nil {
 				_ = worker.cmd.Process.Kill()
 			}
-			<-worker.exited
+			if err := <-worker.exited; err != nil {
+				log.Printf("[master] killed worker exited with error: %v", err)
+			}
 		}
 	}
 	_ = worker.ctl.Close()

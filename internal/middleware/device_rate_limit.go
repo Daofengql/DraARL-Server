@@ -118,6 +118,30 @@ func newDeviceRateLimiter() *DeviceRateLimiter {
 				Window:      time.Minute,
 				Description: "同一 IP 每分钟 30 次",
 			},
+			"qr-create-ip-burst": {
+				Key:         "ip",
+				Limit:       10,
+				Window:      10 * time.Second,
+				Description: "同一 IP 每 10 秒 10 次二维码登录会话创建",
+			},
+			"qr-create-ip-minute": {
+				Key:         "ip",
+				Limit:       30,
+				Window:      time.Minute,
+				Description: "同一 IP 每分钟 30 次二维码登录会话创建",
+			},
+			"captcha-verify-ip-burst": {
+				Key:         "ip",
+				Limit:       10,
+				Window:      10 * time.Second,
+				Description: "同一 IP 每 10 秒 10 次人机验证核验",
+			},
+			"captcha-verify-ip-minute": {
+				Key:         "ip",
+				Limit:       30,
+				Window:      time.Minute,
+				Description: "同一 IP 每分钟 30 次人机验证核验",
+			},
 			"access-discovery-token-ip-burst": {
 				Key: "ip", Limit: 60, Window: 10 * time.Second, Description: "同一 IP 每 10 秒 60 次",
 			},
@@ -470,6 +494,24 @@ func CenterPeerAdmissionRateLimit() gin.HandlerFunc {
 // CaptchaRateLimit 图片验证码接口限速中间件（IP 级）
 func CaptchaRateLimit() gin.HandlerFunc {
 	return DeviceRateLimit([]string{"captcha-ip-burst", "captcha-ip-minute"}, func(c *gin.Context) map[string]string {
+		return map[string]string{
+			"ip": c.ClientIP(),
+		}
+	})
+}
+
+// QRLoginCreateRateLimit 二维码登录会话创建接口独立限速中间件（IP 级）
+func QRLoginCreateRateLimit() gin.HandlerFunc {
+	return DeviceRateLimit([]string{"qr-create-ip-burst", "qr-create-ip-minute"}, func(c *gin.Context) map[string]string {
+		return map[string]string{
+			"ip": c.ClientIP(),
+		}
+	})
+}
+
+// CaptchaVerifyRateLimit 第三方人机验证核验接口独立限速中间件（IP 级）
+func CaptchaVerifyRateLimit() gin.HandlerFunc {
+	return DeviceRateLimit([]string{"captcha-verify-ip-burst", "captcha-verify-ip-minute"}, func(c *gin.Context) map[string]string {
 		return map[string]string{
 			"ip": c.ClientIP(),
 		}

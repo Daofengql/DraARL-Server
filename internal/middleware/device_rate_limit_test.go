@@ -60,6 +60,46 @@ func TestCaptchaRateLimitRejectsFrequentRequests(t *testing.T) {
 	}
 }
 
+func TestQRCreateAndCaptchaVerifyUseIndependentBuckets(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	oldLimiter := deviceRateLimiter
+	defer func() {
+		deviceRateLimiter = oldLimiter
+	}()
+	deviceRateLimiter = newDeviceRateLimiter()
+
+	engine := gin.New()
+	engine.GET("/api/captcha", CaptchaRateLimit(), func(c *gin.Context) { c.Status(http.StatusOK) })
+	engine.POST("/api/auth/qr/create", QRLoginCreateRateLimit(), func(c *gin.Context) { c.Status(http.StatusOK) })
+	engine.POST("/api/captcha/verify", CaptchaVerifyRateLimit(), func(c *gin.Context) { c.Status(http.StatusOK) })
+
+	// Exhaust captcha burst limit (5 / 10s).
+	for i := 0; i < 5; i++ {
+		rec := httptest.NewRecorder()
+		engine.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/captcha", nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("captcha request %d failed: %d", i+1, rec.Code)
+		}
+	}
+	blocked := httptest.NewRecorder()
+	engine.ServeHTTP(blocked, httptest.NewRequest(http.MethodGet, "/api/captcha", nil))
+	if blocked.Code != http.StatusTooManyRequests {
+		t.Fatalf("expected 6th captcha request to hit 429, got %d", blocked.Code)
+	}
+
+	// Independent QR create & captcha verify buckets remain unaffected.
+	qrRec := httptest.NewRecorder()
+	engine.ServeHTTP(qrRec, httptest.NewRequest(http.MethodPost, "/api/auth/qr/create", nil))
+	if qrRec.Code != http.StatusOK {
+		t.Fatalf("expected qr/create to use independent bucket, got %d", qrRec.Code)
+	}
+	verifyRec := httptest.NewRecorder()
+	engine.ServeHTTP(verifyRec, httptest.NewRequest(http.MethodPost, "/api/captcha/verify", nil))
+	if verifyRec.Code != http.StatusOK {
+		t.Fatalf("expected captcha/verify to use independent bucket, got %d", verifyRec.Code)
+	}
+}
+
 func TestBindPollingAllowsJitterAndReturnsRecoverableWait(t *testing.T) {
 	old := deviceRateLimiter
 	deviceRateLimiter = newDeviceRateLimiter()

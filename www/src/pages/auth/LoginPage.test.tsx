@@ -90,7 +90,74 @@ describe('LoginPage responsive QR & mobile App-scheme auth', () => {
     expect(screen.queryByRole('button', { name: '使用 DraARL App 授权登录' })).not.toBeInTheDocument()
   })
 
-  it('mobile hides QR code and launches App via URL scheme, completing login on return focus', async () => {
+  it('desktop completes QR exchange even after confirmed state commits while request is in flight', async () => {
+    setViewportMatch(true)
+    vi.spyOn(captchaService, 'getCaptcha').mockResolvedValue({
+      captcha_id: 'sys-1',
+      captcha_image: 'data:image/png;base64,AAAA',
+      expire: 300,
+      provider: 'system',
+    })
+    const saveAuthSpy = vi.spyOn(authService, 'saveAuth').mockImplementation(() => {})
+    const statusSpy = vi.spyOn(qrLoginService, 'status').mockResolvedValue({
+      status: 'confirmed',
+      expires_in: 90,
+      exchange_ticket: 'ticket-desktop',
+    })
+    let resolveExchange!: (value: {
+      token: string
+      user: { id: number; username: string; nickname: string; callsign: string; role: 'user'; status: number; approval_status: number }
+    }) => void
+    const exchangePromise = new Promise<{
+      token: string
+      user: { id: number; username: string; nickname: string; callsign: string; role: 'user'; status: number; approval_status: number }
+    }>((resolve) => {
+      resolveExchange = resolve
+    })
+    const exchangeSpy = vi.spyOn(qrLoginService, 'exchange').mockReturnValue(exchangePromise)
+
+    render(
+      <ThemeProvider theme={createBlueprintTheme('dark')}>
+        <MemoryRouter>
+          <LoginPage />
+        </MemoryRouter>
+      </ThemeProvider>,
+    )
+
+    await waitFor(() => {
+      expect(screen.getAllByRole('img', { name: '扫码登录二维码' })).toHaveLength(1)
+    })
+
+    act(() => {
+      window.dispatchEvent(new Event('focus'))
+    })
+
+    expect(await screen.findByText('正在验证登录凭证...')).toBeInTheDocument()
+    expect(statusSpy).toHaveBeenCalledWith('a'.repeat(64))
+    expect(exchangeSpy).toHaveBeenCalledWith('a'.repeat(64), 'ticket-desktop')
+
+    await act(async () => {
+      resolveExchange({
+        token: 'desktop-jwt',
+        user: {
+          id: 2,
+          username: 'bob',
+          nickname: 'Bob',
+          callsign: 'BG7YYY',
+          role: 'user',
+          status: 1,
+          approval_status: 1,
+        },
+      })
+      await exchangePromise
+    })
+
+    await waitFor(() => {
+      expect(saveAuthSpy).toHaveBeenCalledWith('desktop-jwt', expect.objectContaining({ username: 'bob' }))
+    })
+  })
+
+  it('mobile hides QR code and launches App via URL scheme, completing deferred exchange on return focus', async () => {
     setViewportMatch(false)
     vi.spyOn(captchaService, 'getCaptcha').mockResolvedValue({
       captcha_id: 'sys-1',
@@ -107,18 +174,17 @@ describe('LoginPage responsive QR & mobile App-scheme auth', () => {
       expires_in: 90,
       exchange_ticket: 'ticket-1',
     })
-    const exchangeSpy = vi.spyOn(qrLoginService, 'exchange').mockResolvedValue({
-      token: 'jwt-token',
-      user: {
-        id: 1,
-        username: 'alice',
-        nickname: 'Alice',
-        callsign: 'BG7XXX',
-        role: 'user',
-        status: 1,
-        approval_status: 1,
-      },
+    let resolveExchange!: (value: {
+      token: string
+      user: { id: number; username: string; nickname: string; callsign: string; role: 'user'; status: number; approval_status: number }
+    }) => void
+    const exchangePromise = new Promise<{
+      token: string
+      user: { id: number; username: string; nickname: string; callsign: string; role: 'user'; status: number; approval_status: number }
+    }>((resolve) => {
+      resolveExchange = resolve
     })
+    const exchangeSpy = vi.spyOn(qrLoginService, 'exchange').mockReturnValue(exchangePromise)
 
     render(
       <ThemeProvider theme={createBlueprintTheme('dark')}>
@@ -144,14 +210,32 @@ describe('LoginPage responsive QR & mobile App-scheme auth', () => {
     expect(relaunchLink).toHaveAttribute('href', expectedUri)
     expect(screen.queryByRole('img', { name: '扫码登录二维码' })).not.toBeInTheDocument()
 
-    // Returning from the App fires window focus, immediately completing status check + exchange.
+    // Returning from the App fires window focus, committing 'confirmed' while exchange is pending.
     act(() => {
       window.dispatchEvent(new Event('focus'))
     })
 
+    expect(await screen.findByText('正在验证登录凭证...')).toBeInTheDocument()
+    expect(statusSpy).toHaveBeenCalledWith('a'.repeat(64))
+    expect(exchangeSpy).toHaveBeenCalledWith('a'.repeat(64), 'ticket-1')
+
+    await act(async () => {
+      resolveExchange({
+        token: 'jwt-token',
+        user: {
+          id: 1,
+          username: 'alice',
+          nickname: 'Alice',
+          callsign: 'BG7XXX',
+          role: 'user',
+          status: 1,
+          approval_status: 1,
+        },
+      })
+      await exchangePromise
+    })
+
     await waitFor(() => {
-      expect(statusSpy).toHaveBeenCalledWith('a'.repeat(64))
-      expect(exchangeSpy).toHaveBeenCalledWith('a'.repeat(64), 'ticket-1')
       expect(saveAuthSpy).toHaveBeenCalledWith('jwt-token', expect.objectContaining({ username: 'alice' }))
     })
   })

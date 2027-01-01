@@ -142,14 +142,14 @@ func (s *Server) setupRoutes() {
 			auth.POST("/send-code", handler.SendVerificationCode) // 发送邮箱验证码
 			auth.POST("/verify-email", handler.VerifyEmail)       // 验证邮箱（注册用）
 			auth.POST("/reset-password", handler.ResetPassword)   // 重置密码
-			auth.POST("/qr/create", middleware.CaptchaRateLimit(), handler.CreateQRLogin)
+			auth.POST("/qr/create", middleware.QRLoginCreateRateLimit(), handler.CreateQRLogin)
 			auth.POST("/qr/status", handler.GetQRLoginStatus)
 			auth.POST("/qr/exchange", handler.ExchangeQRLogin)
 		}
 
 		// 验证码路由（无需认证）
 		api.GET("/captcha", middleware.CaptchaRateLimit(), handler.GetCaptcha)
-		api.POST("/captcha/verify", middleware.CaptchaRateLimit(), handler.VerifyVendorCaptcha)
+		api.POST("/captcha/verify", middleware.CaptchaVerifyRateLimit(), handler.VerifyVendorCaptcha)
 
 		// 平台信息（无需认证）
 		api.GET("/platform/info", handler.GetPlatformInfo)

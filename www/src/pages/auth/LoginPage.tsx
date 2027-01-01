@@ -73,6 +73,14 @@ export function LoginPage() {
   const [qrExpiresIn, setQrExpiresIn] = useState(0)
   const qrExchangingRef = useRef(false)
   const qrCreateSeqRef = useRef(0)
+  const mountedRef = useRef(true)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
 
   // 移动端 Schema 唤起 App 授权登录状态
   const [mobileAuthToken, setMobileAuthToken] = useState('')
@@ -195,43 +203,74 @@ export function LoginPage() {
 
   useEffect(() => {
     if (!qrVisible || !qrToken) return
-    if (qrStatus !== 'pending' && qrStatus !== 'scanned') return
 
-    let cancelled = false
-    const timer = window.setInterval(async () => {
-      if (cancelled || qrExchangingRef.current) return
-      try {
-        const res = await qrLoginService.status(qrToken)
-        if (cancelled) return
-        setQrExpiresIn(res.expires_in)
-        if (res.status === 'scanned') {
-          setQrStatus('scanned')
-          setQrScannedCallsign(res.scanned_callsign || '')
-        } else if (res.status === 'confirmed' && res.exchange_ticket) {
-          qrExchangingRef.current = true
-          setQrStatus('confirmed')
-          const auth = await qrLoginService.exchange(qrToken, res.exchange_ticket)
-          if (cancelled) return
-          authService.saveAuth(auth.token, auth.user)
-          setSsoMessage({ type: 'success', message: '扫码登录成功' })
-          setTimeout(() => navigate('/dashboard'), 300)
-        } else if (res.status === 'expired' || res.status === 'rejected') {
-          setQrStatus(res.status)
-        }
-      } catch (err) {
-        if (!cancelled && qrExchangingRef.current) {
-          qrExchangingRef.current = false
-          setQrStatus('error')
-          setQrError(getErrorMessage(err, '扫码登录换取凭证失败，请刷新重试'))
-        }
+    const seq = qrCreateSeqRef.current
+    let stopped = false
+    let inFlight = false
+    let timer = 0
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void pollOnce()
       }
-    }, 2000)
-
-    return () => {
-      cancelled = true
-      window.clearInterval(timer)
     }
-  }, [qrVisible, qrToken, qrStatus, navigate])
+    const onFocus = () => {
+      void pollOnce()
+    }
+    const stopPolling = () => {
+      stopped = true
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+      window.removeEventListener('focus', onFocus)
+    }
+
+    const pollOnce = async () => {
+      if (stopped || inFlight || qrExchangingRef.current) return
+      inFlight = true
+      let res
+      try {
+        res = await qrLoginService.status(qrToken)
+      } catch {
+        inFlight = false
+        return
+      }
+      inFlight = false
+      if (stopped || !mountedRef.current || seq !== qrCreateSeqRef.current) return
+
+      setQrExpiresIn(res.expires_in)
+      if (res.status === 'scanned') {
+        setQrStatus('scanned')
+        setQrScannedCallsign(res.scanned_callsign || '')
+      } else if (res.status === 'confirmed' && res.exchange_ticket) {
+        stopPolling()
+        qrExchangingRef.current = true
+        setQrStatus('confirmed')
+        try {
+          const auth = await qrLoginService.exchange(qrToken, res.exchange_ticket)
+          if (!mountedRef.current || seq !== qrCreateSeqRef.current) return
+          authService.saveAuth(auth.token, auth.user)
+          navigate('/dashboard', { replace: true })
+        } catch (err) {
+          if (mountedRef.current && seq === qrCreateSeqRef.current) {
+            qrExchangingRef.current = false
+            setQrStatus('error')
+            setQrError(getErrorMessage(err, '扫码登录换取凭证失败，请刷新重试'))
+          }
+        }
+      } else if (res.status === 'expired' || res.status === 'rejected') {
+        stopPolling()
+        setQrStatus(res.status)
+      }
+    }
+
+    timer = window.setInterval(() => {
+      void pollOnce()
+    }, 2000)
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    window.addEventListener('focus', onFocus)
+
+    return stopPolling
+  }, [qrVisible, qrToken, navigate])
 
   const cancelMobileAppAuth = useCallback(() => {
     mobileAuthSeqRef.current += 1
@@ -305,51 +344,11 @@ export function LoginPage() {
 
   useEffect(() => {
     if (isDesktop || !mobileAuthToken) return
-    if (mobileAuthStatus !== 'pending' && mobileAuthStatus !== 'scanned') return
 
-    let cancelled = false
-    let inFlight = false
     const seq = mobileAuthSeqRef.current
-
-    const pollOnce = async () => {
-      if (cancelled || inFlight || mobileAuthExchangingRef.current) return
-      inFlight = true
-      try {
-        const res = await qrLoginService.status(mobileAuthToken)
-        if (cancelled || seq !== mobileAuthSeqRef.current) return
-        setMobileAuthExpiresIn(res.expires_in)
-        if (res.status === 'scanned') {
-          clearMobileFallbackTimer()
-          setMobileAuthFallbackHint(false)
-          setMobileAuthStatus('scanned')
-          setMobileAuthScannedCallsign(res.scanned_callsign || '')
-        } else if (res.status === 'confirmed' && res.exchange_ticket) {
-          clearMobileFallbackTimer()
-          mobileAuthExchangingRef.current = true
-          setMobileAuthStatus('confirmed')
-          const auth = await qrLoginService.exchange(mobileAuthToken, res.exchange_ticket)
-          if (cancelled || seq !== mobileAuthSeqRef.current) return
-          authService.saveAuth(auth.token, auth.user)
-          setSsoMessage({ type: 'success', message: 'App 授权登录成功' })
-          setTimeout(() => navigate('/dashboard'), 300)
-        } else if (res.status === 'expired' || res.status === 'rejected') {
-          clearMobileFallbackTimer()
-          setMobileAuthStatus(res.status)
-        }
-      } catch (err) {
-        if (!cancelled && seq === mobileAuthSeqRef.current && mobileAuthExchangingRef.current) {
-          mobileAuthExchangingRef.current = false
-          setMobileAuthStatus('error')
-          setMobileAuthError(getErrorMessage(err, 'App 授权换取凭证失败，请重试'))
-        }
-      } finally {
-        inFlight = false
-      }
-    }
-
-    const timer = window.setInterval(() => {
-      void pollOnce()
-    }, 2000)
+    let stopped = false
+    let inFlight = false
+    let timer = 0
 
     const onVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
@@ -359,17 +358,64 @@ export function LoginPage() {
     const onFocus = () => {
       void pollOnce()
     }
-
-    document.addEventListener('visibilitychange', onVisibilityChange)
-    window.addEventListener('focus', onFocus)
-
-    return () => {
-      cancelled = true
+    const stopPolling = () => {
+      stopped = true
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', onVisibilityChange)
       window.removeEventListener('focus', onFocus)
     }
-  }, [isDesktop, mobileAuthToken, mobileAuthStatus, navigate, clearMobileFallbackTimer])
+
+    const pollOnce = async () => {
+      if (stopped || inFlight || mobileAuthExchangingRef.current) return
+      inFlight = true
+      let res
+      try {
+        res = await qrLoginService.status(mobileAuthToken)
+      } catch {
+        inFlight = false
+        return
+      }
+      inFlight = false
+      if (stopped || !mountedRef.current || seq !== mobileAuthSeqRef.current) return
+
+      setMobileAuthExpiresIn(res.expires_in)
+      if (res.status === 'scanned') {
+        clearMobileFallbackTimer()
+        setMobileAuthFallbackHint(false)
+        setMobileAuthStatus('scanned')
+        setMobileAuthScannedCallsign(res.scanned_callsign || '')
+      } else if (res.status === 'confirmed' && res.exchange_ticket) {
+        clearMobileFallbackTimer()
+        stopPolling()
+        mobileAuthExchangingRef.current = true
+        setMobileAuthStatus('confirmed')
+        try {
+          const auth = await qrLoginService.exchange(mobileAuthToken, res.exchange_ticket)
+          if (!mountedRef.current || seq !== mobileAuthSeqRef.current) return
+          authService.saveAuth(auth.token, auth.user)
+          navigate('/dashboard', { replace: true })
+        } catch (err) {
+          if (mountedRef.current && seq === mobileAuthSeqRef.current) {
+            mobileAuthExchangingRef.current = false
+            setMobileAuthStatus('error')
+            setMobileAuthError(getErrorMessage(err, 'App 授权换取凭证失败，请重试'))
+          }
+        }
+      } else if (res.status === 'expired' || res.status === 'rejected') {
+        clearMobileFallbackTimer()
+        stopPolling()
+        setMobileAuthStatus(res.status)
+      }
+    }
+
+    timer = window.setInterval(() => {
+      void pollOnce()
+    }, 2000)
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    window.addEventListener('focus', onFocus)
+
+    return stopPolling
+  }, [isDesktop, mobileAuthToken, navigate, clearMobileFallbackTimer])
 
   const handleLoginModeChange = (_: React.SyntheticEvent, value: number) => {
     setLoginMode(value)
@@ -504,7 +550,8 @@ export function LoginPage() {
         flexDirection: 'column',
         alignItems: 'center',
         justifyContent: 'center',
-        p: { xs: 3, sm: 4 },
+        px: { xs: 3, md: 5 },
+        py: { xs: 3, md: 4.5 },
         gap: 2,
         borderRight: '1px solid',
         borderColor: 'divider',
@@ -517,12 +564,6 @@ export function LoginPage() {
       <Typography variant="h6" component="h2" fontWeight={600} textAlign="center">
         手机 App 扫码登录
       </Typography>
-
-      {qrError && (
-        <Alert severity="error" sx={{ width: '100%' }}>
-          {qrError}
-        </Alert>
-      )}
 
       <Box
         sx={{
@@ -540,8 +581,8 @@ export function LoginPage() {
 
         <Box
           sx={{
-            width: 204,
-            height: 204,
+            width: 220,
+            height: 220,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -558,8 +599,8 @@ export function LoginPage() {
               role="img"
               aria-label="扫码登录二维码"
               sx={{
-                width: 196,
-                height: 196,
+                width: 210,
+                height: 210,
                 display: 'block',
                 opacity: qrStatus === 'expired' || qrStatus === 'rejected' || qrStatus === 'error' ? 0.16 : 1,
               }}
@@ -594,7 +635,12 @@ export function LoginPage() {
         </Box>
       </Box>
 
-      <Typography variant="body2" color="text.secondary" textAlign="center" sx={{ minHeight: 40 }}>
+      <Typography
+        variant="body2"
+        color={qrStatus === 'error' ? 'error' : 'text.secondary'}
+        textAlign="center"
+        sx={{ minHeight: 36 }}
+      >
         {qrStatus === 'pending' && `请使用 DraARL 手机 App「扫一扫」登录（剩余 ${qrExpiresIn}s）`}
         {qrStatus === 'scanned' && (
           qrScannedCallsign
@@ -605,7 +651,7 @@ export function LoginPage() {
         {qrStatus === 'expired' && '二维码已过期，请点击刷新重新生成'}
         {qrStatus === 'rejected' && '已取消本次登录，请点击刷新重试'}
         {qrStatus === 'loading' && '正在生成二维码...'}
-        {qrStatus === 'error' && '生成二维码失败，请点击刷新重试'}
+        {qrStatus === 'error' && (qrError || '生成二维码失败，请点击刷新重试')}
       </Typography>
 
       {(qrStatus === 'pending' || qrStatus === 'scanned') && (
@@ -617,22 +663,22 @@ export function LoginPage() {
   )
 
   return (
-    <PublicPageLayout maxWidth="md">
+    <PublicPageLayout maxWidth="lg">
       <Card
         sx={{
           position: 'relative',
           overflow: 'hidden',
           borderTop: '2px solid',
           borderTopColor: 'secondary.main',
-          maxWidth: { xs: 460, md: 840 },
+          maxWidth: { xs: 460, md: 980 },
           mx: 'auto',
         }}
       >
         <Box
           sx={{
             display: 'grid',
-            gridTemplateColumns: isDesktop ? '320px minmax(0, 1fr)' : '1fr',
-            minHeight: isDesktop ? 460 : undefined,
+            gridTemplateColumns: isDesktop ? '400px minmax(0, 1fr)' : '1fr',
+            minHeight: isDesktop ? 480 : undefined,
           }}
         >
           {qrVisible && qrPanel}
@@ -642,44 +688,48 @@ export function LoginPage() {
               display: 'flex',
               flexDirection: 'column',
               justifyContent: 'center',
-              p: { xs: 3, sm: 4 },
+              px: { xs: 3, sm: 4, md: 5.5 },
+              py: { xs: 3, md: 4 },
             }}
           >
-            <Box sx={{ textAlign: 'left', mb: 2.5 }}>
-              <Typography variant="caption" color="secondary.main" sx={{ display: 'block', mb: 1.25 }}>
+            <Box sx={{ textAlign: 'left', mb: 2 }}>
+              <Typography variant="caption" color="secondary.main" sx={{ display: 'block', mb: 1 }}>
                 {siteShorthand} / 账户接入
               </Typography>
-              {logoUrl ? (
-                <Box
-                  component="img"
-                  src={logoUrl}
-                  alt={siteName}
-                  onClick={() => navigate('/')}
-                  sx={{
-                    height: 52,
-                    maxWidth: 220,
-                    mb: 1,
-                    objectFit: 'contain',
-                    cursor: 'pointer',
-                    display: 'block',
-                  }}
-                  onError={(e) => {
-                    (e.target as HTMLImageElement).style.display = 'none'
-                  }}
-                />
-              ) : (
-                <AntennaIcon sx={{ fontSize: 32, color: 'secondary.main', mb: 0.75 }} />
-              )}
-              <Typography variant="h2" component="h1" sx={{ mb: 0.5 }}>
-                登录控制台
-              </Typography>
-              <Typography variant="body2" color="text.secondary">
-                {siteName}
-              </Typography>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.75 }}>
+                {logoUrl ? (
+                  <Box
+                    component="img"
+                    src={logoUrl}
+                    alt={siteName}
+                    onClick={() => navigate('/')}
+                    sx={{
+                      height: 40,
+                      maxWidth: 168,
+                      objectFit: 'contain',
+                      cursor: 'pointer',
+                      flexShrink: 0,
+                    }}
+                    onError={(e) => {
+                      (e.target as HTMLImageElement).style.display = 'none'
+                    }}
+                  />
+                ) : (
+                  <AntennaIcon sx={{ fontSize: 32, color: 'secondary.main', flexShrink: 0 }} />
+                )}
+                <Box sx={{ minWidth: 0 }}>
+                  <Typography variant="h2" component="h1" sx={{ lineHeight: 1.2 }}>
+                    登录控制台
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary" noWrap>
+                    {siteName}
+                  </Typography>
+                </Box>
+              </Box>
             </Box>
 
             {error && (
-              <Alert severity="error" sx={{ mb: 2 }}>
+              <Alert severity="error" sx={{ mb: 1.5 }}>
                 {error}
               </Alert>
             )}
@@ -688,7 +738,7 @@ export function LoginPage() {
               value={loginMode}
               onChange={handleLoginModeChange}
               variant="fullWidth"
-              sx={{ mb: 2.5 }}
+              sx={{ mb: 1.75 }}
             >
               <Tab label="密码登录" />
               <Tab label="验证码登录" />
@@ -702,7 +752,7 @@ export function LoginPage() {
                   autoComplete="username"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  margin="normal"
+                  margin="dense"
                   required
                   autoFocus
                 />
@@ -713,10 +763,10 @@ export function LoginPage() {
                   autoComplete="current-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  margin="normal"
+                  margin="dense"
                   required
                 />
-                <Box sx={{ mt: 2 }}>
+                <Box sx={{ mt: 1.5 }}>
                   <CaptchaField
                     captcha={captcha}
                     value={captchaCode}
@@ -730,7 +780,7 @@ export function LoginPage() {
                   type="submit"
                   variant="contained"
                   size="large"
-                  sx={{ mt: 2.5, mb: 1.5 }}
+                  sx={{ mt: 2, mb: 1 }}
                   disabled={loading}
                 >
                   {loading ? '登录中...' : '登录'}
@@ -747,11 +797,11 @@ export function LoginPage() {
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  margin="normal"
+                  margin="dense"
                   required
                   autoFocus
                 />
-                <Box sx={{ mt: 2 }}>
+                <Box sx={{ mt: 1.5 }}>
                   <CaptchaField
                     captcha={captcha}
                     value={captchaCode}
@@ -760,7 +810,7 @@ export function LoginPage() {
                     disabled={loading}
                   />
                 </Box>
-                <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', mt: 2 }}>
+                <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', mt: 1.5 }}>
                   <TextField
                     label="邮箱验证码"
                     autoComplete="one-time-code"
@@ -783,7 +833,7 @@ export function LoginPage() {
                   type="submit"
                   variant="contained"
                   size="large"
-                  sx={{ mt: 2.5, mb: 1.5 }}
+                  sx={{ mt: 2, mb: 1 }}
                   disabled={loading}
                 >
                   {loading ? '登录中...' : '登录'}
@@ -791,7 +841,7 @@ export function LoginPage() {
               </form>
             )}
 
-            <Box sx={{ textAlign: 'center', mt: 1.5, display: 'flex', justifyContent: 'center', gap: 2 }}>
+            <Box sx={{ textAlign: 'center', mt: 1.25, display: 'flex', justifyContent: 'center', gap: 2 }}>
               <Link component="button" type="button" variant="body2" onClick={() => navigate('/register')}>
                 没有账号？立即注册
               </Link>
@@ -801,8 +851,8 @@ export function LoginPage() {
             </Box>
 
             {(!isDesktop || config.sso_enabled) && (
-              <Box sx={{ mt: 2.5, display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-                <Divider sx={{ my: 0.5 }}>或</Divider>
+              <Box sx={{ mt: 2, display: 'flex', flexDirection: 'column', gap: 1.25 }}>
+                <Divider sx={{ my: 0.25 }}>或</Divider>
 
                 {!isDesktop && (
                   <>

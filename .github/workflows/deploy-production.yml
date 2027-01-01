@@ -23,7 +23,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Test deployment and migration recovery
-        run: python3 deploy/supervisor/test_deploy.py
+        run: |
+          bash -n deploy/supervisor/deploy.sh deploy/supervisor/ssh-entrypoint.sh
+          python3 deploy/supervisor/test_deploy.py
 
   deploy:
     needs: test-deployment
@@ -58,9 +60,41 @@ jobs:
           printf '%s\n' "$DEPLOY_PRIVATE_KEY" > "$key_dir/id_ed25519"
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$key_dir/known_hosts"
           chmod 600 "$key_dir/id_ed25519" "$key_dir/known_hosts"
+          deploy_log="$package_dir/deploy.log"
+          set +e
           { cat "$package_dir/DraARL-linux-amd64.tar.gz.sha256"; cat "$package_dir/DraARL-linux-amd64.tar.gz"; } | \
           ssh -T -i "$key_dir/id_ed25519" -p "$DEPLOY_PORT" \
             -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
             -o UserKnownHostsFile="$key_dir/known_hosts" -o ConnectTimeout=15 \
             -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
-            "$DEPLOY_USER@$DEPLOY_HOST" "$DEPLOY_VERSION"
+            "$DEPLOY_USER@$DEPLOY_HOST" "$DEPLOY_VERSION" 2>&1 | tee "$deploy_log"
+          deploy_rc=${PIPESTATUS[1]}
+          set -e
+          {
+            echo "### Production Deployment Summary"
+            echo ""
+            echo "| Item | Value |"
+            echo "| --- | --- |"
+            echo "| Target version | \`$DEPLOY_VERSION\` |"
+            if (( deploy_rc == 0 )); then
+              echo "| Status | Succeeded |"
+            else
+              echo "| Status | Failed (exit \`$deploy_rc\`) |"
+            fi
+            deploy_mode=$(sed -n 's/.*mode=\([^, )]*\).*/\1/p' "$deploy_log" | tail -n 1 || true)
+            deploy_migration=$(sed -n 's/.*migration=\([^, )]*\).*/\1/p' "$deploy_log" | tail -n 1 || true)
+            deploy_handoff=$(sed -n 's/.*handoff_ms=\([0-9][0-9]*\).*/\1/p' "$deploy_log" | tail -n 1 || true)
+            deploy_restored=$(sed -n 's/.*restored_devices=\([0-9][0-9]*\).*/\1/p' "$deploy_log" | tail -n 1 || true)
+            [[ -n $deploy_mode ]] && echo "| Mode | \`$deploy_mode\` |"
+            [[ -n $deploy_migration ]] && echo "| Migration | \`$deploy_migration\` |"
+            [[ -n $deploy_handoff ]] && echo "| Handoff latency | \`${deploy_handoff}ms\` |"
+            [[ -n $deploy_restored ]] && echo "| Restored devices/sessions | \`$deploy_restored\` |"
+            if [[ -s $deploy_log ]]; then
+              echo ""
+              echo "#### Remote output"
+              echo '```text'
+              cat "$deploy_log"
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$deploy_rc"

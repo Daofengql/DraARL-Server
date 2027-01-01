@@ -25,6 +25,7 @@ import (
 	"draarl/internal/ghostsession"
 	gormdb "draarl/internal/gormdb"
 	"draarl/internal/handler"
+	"draarl/internal/hotreload"
 	"draarl/internal/interconnect"
 	oplog "draarl/internal/log"
 	"draarl/internal/middleware"
@@ -53,6 +54,9 @@ func main() {
 	// 解析命令行参数
 	configPath := flag.String("c", "", "配置文件路径")
 	showVersion := flag.Bool("v", false, "显示版本信息")
+	showCapabilities := flag.Bool("capabilities", false, "显示程序支持的部署能力后退出")
+	schemaFingerprint := flag.Bool("schema-fingerprint", false, "输出当前程序数据库 schema 指纹后退出，不连接数据库")
+	migrateCheck := flag.Bool("migrate-check", false, "只读检查数据库是否需要迁移（0=无需迁移，10=需要迁移，1=错误或不兼容），不修改数据库也不启动网络服务")
 	migrateOnly := flag.Bool("migrate-only", false, "执行数据库迁移后退出，不启动网络服务")
 	printConfig := flag.String("p", "", "打印配置信息")
 	resetAdminPass := flag.String("reset-admin-pass", "", "重置管理员密码（需要提供新密码）")
@@ -64,6 +68,18 @@ func main() {
 
 	if *showVersion {
 		fmt.Printf("DraARL version %s (build time: %s)\n", buildinfo.VersionString(), buildinfo.BuildTimeString())
+		os.Exit(0)
+	}
+	if *showCapabilities {
+		fmt.Println(hotreload.SupportedCapabilities)
+		os.Exit(0)
+	}
+	if *schemaFingerprint {
+		fp, err := gormdb.SchemaFingerprint()
+		if err != nil {
+			stdlog.Fatalf("计算 schema 指纹失败: %v", err)
+		}
+		fmt.Println(fp)
 		os.Exit(0)
 	}
 
@@ -83,6 +99,15 @@ func main() {
 	cfg, err := config.Load(*configPath)
 	if err != nil {
 		stdlog.Fatalf("加载配置文件失败: %v", err)
+	}
+	if *migrateCheck {
+		code, result, err := checkDatabaseMigration(cfg)
+		if err != nil {
+			stdlog.Printf("数据库迁移预检失败: %v", err)
+			os.Exit(code)
+		}
+		fmt.Println(formatMigrationCheckSummary(result))
+		os.Exit(code)
 	}
 	if *migrateOnly {
 		if err := migrateDatabaseOnly(cfg); err != nil {
@@ -200,28 +225,37 @@ func main() {
 		stdlog.Println("数据库迁移完成（含外键约束）")
 	}
 
-	// 初始化管理员用户（首次启动时）
+	handoff, isManaged, handoffErr := hotreload.FromEnv()
+	if handoffErr != nil {
+		stdlog.Fatalf("初始化 hotreload 运行环境失败: %v", handoffErr)
+	}
+
+	// 初始化管理员用户（首次启动时；Standby 预热跳过写库）
 	if !gormdb.Get().Migrator().HasColumn(&gormdb.User{}, "session_version") {
 		stdlog.Fatal("数据库缺少认证会话版本列，请使用 --auto-migrate 完成升级")
 	}
 	if err := gormdb.ValidateDefaultPublicGroup(); err != nil {
 		stdlog.Fatalf("公共频道初始化检查失败（请使用 --auto-migrate）: %v", err)
 	}
-	adminUser, adminPass, err := db.InitAdminUser()
-	if err != nil {
-		stdlog.Printf("初始化管理员用户失败: %v", err)
-	} else if adminUser != "" {
-		stdlog.Println("===========================================")
-		stdlog.Println("首次启动，已创建默认管理员用户：")
-		stdlog.Printf("  用户名: %s", adminUser)
-		stdlog.Printf("  密码: %s", adminPass)
-		stdlog.Println("  请登录后立即修改密码！")
-		stdlog.Println("===========================================")
+	if !isManaged || handoff.Mode == hotreload.ModeCold {
+		adminUser, adminPass, err := db.InitAdminUser()
+		if err != nil {
+			stdlog.Printf("初始化管理员用户失败: %v", err)
+		} else if adminUser != "" {
+			stdlog.Println("===========================================")
+			stdlog.Println("首次启动，已创建默认管理员用户：")
+			stdlog.Printf("  用户名: %s", adminUser)
+			stdlog.Printf("  密码: %s", adminPass)
+			stdlog.Println("  请登录后立即修改密码！")
+			stdlog.Println("===========================================")
+		}
 	}
 
 	// 启动操作日志处理器
 	oplog.Start()
-	oplog.AddLog("系统启动", "system", 0, "", "", "")
+	if !isManaged || handoff.Mode == hotreload.ModeCold {
+		oplog.AddLog("系统启动", "system", 0, "", "", "")
+	}
 
 	// 初始化缓存管理器
 	if err := cache.InitManager(); err != nil {
@@ -238,9 +272,6 @@ func main() {
 		}
 	}
 
-	// 操作日志保留清理（默认 180 天）
-	gormdb.StartOperatorLogRetention(0)
-
 	// 获取 UDP 端口号
 	udpPort := 60050
 	if cfg.System.Port != "" {
@@ -248,6 +279,17 @@ func main() {
 			stdlog.Fatalf("invalid UDP port: %v", err)
 		}
 	}
+
+	if isManaged {
+		srv := server.New(cfg)
+		if err := runManagedWorker(cfg, srv, udpPort, handoff); err != nil {
+			stdlog.Fatalf("hotreload worker 退出异常: %v", err)
+		}
+		return
+	}
+
+	// 操作日志保留清理（默认 180 天）
+	gormdb.StartOperatorLogRetention(0)
 
 	// 先等待主 UDP socket 和 udphub pipeline 就绪。中心互联的实时数据面
 	// 与普通设备共用这个端口；低频准入走 HTTP API。
@@ -273,49 +315,7 @@ func main() {
 		centerRuntime.Local.SetLocalRevocationHandler(func(deviceID, ownerID int, ssid byte, sessionID, sessionEpoch uint64) {
 			udphub.RevokeCenterLocalSession(deviceID, ownerID, ssid, sessionID, sessionEpoch)
 		})
-		udphub.SetCenterInterconnectHooks(udphub.CenterInterconnectHooks{
-			Activate: func(source *udphub.CenterLocalSource) error {
-				grant := localSourceGrant(source)
-				if err := centerRuntime.Local.ActivateLocalDevice(&grant); err != nil {
-					return err
-				}
-				source.SessionID, source.SessionEpoch = grant.SessionID, grant.SessionEpoch
-				return nil
-			},
-			ActivateContext: func(ctx context.Context, source *udphub.CenterLocalSource) error {
-				if err := ctx.Err(); err != nil {
-					return err
-				}
-				grant := localSourceGrant(source)
-				if err := centerRuntime.Local.ActivateLocalDevice(&grant); err != nil {
-					return err
-				}
-				if err := ctx.Err(); err != nil {
-					centerRuntime.Local.RevokeLocalDevice(grant.SessionID, grant.SessionEpoch)
-					return err
-				}
-				source.SessionID, source.SessionEpoch = grant.SessionID, grant.SessionEpoch
-				return nil
-			},
-			Authorize: func(source udphub.CenterLocalSource) bool {
-				return centerRuntime.Local.AuthorizeLocalDevice(localSourceGrant(&source))
-			},
-			AcquireVoice: func(source udphub.CenterLocalSource) bool {
-				return centerRuntime.Local.AcquireLocalVoice(localSourceGrant(&source))
-			},
-			AcquireBroadcast:     centerRuntime.Local.AcquireScheduledBroadcast,
-			AcceptBroadcastFrame: centerRuntime.Local.AcceptScheduledBroadcastFrame,
-			ReleaseBroadcast:     centerRuntime.Local.ReleaseScheduledBroadcast,
-			RelayPeer: func(source udphub.CenterLocalSource, data []byte) error {
-				if centerRuntime.HTTPPeers == nil {
-					return nil
-				}
-				return centerRuntime.HTTPPeers.RelayGroup(source.GroupID, data)
-			},
-			Revoke: func(source udphub.CenterLocalSource) {
-				centerRuntime.Local.RevokeLocalDevice(source.SessionID, source.SessionEpoch)
-			},
-		})
+		udphub.SetCenterInterconnectHooks(buildCenterHooks(centerRuntime))
 		defer udphub.SetCenterInterconnectHooks(udphub.CenterInterconnectHooks{})
 		// Centre peer UDP sessions use a dedicated authenticated AES-GCM envelope
 		// on the main socket.

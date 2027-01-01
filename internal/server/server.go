@@ -2,11 +2,15 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"draarl/internal/common"
@@ -21,10 +25,26 @@ import (
 )
 
 type Server struct {
-	config *config.Configuration
-	engine *gin.Engine
-	server *http.Server
-	health *dependencyHealth
+	config        *config.Configuration
+	engine        *gin.Engine
+	server        *http.Server
+	health        *dependencyHealth
+	listenerMu    sync.Mutex
+	listener      net.Listener
+	acceptStopped atomic.Bool
+}
+
+type onceCloseListener struct {
+	net.Listener
+	once sync.Once
+	err  error
+}
+
+func (l *onceCloseListener) Close() error {
+	l.once.Do(func() {
+		l.err = l.Listener.Close()
+	})
+	return l.err
 }
 
 func New(cfg *config.Configuration) *Server {
@@ -542,6 +562,24 @@ func initSiteConfigs(cfg *config.Configuration) {
 
 func (s *Server) Start() error {
 	addr := fmt.Sprintf(":%s", s.config.Web.Port)
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
+	}
+	return s.StartWithListener(ln)
+}
+
+// StartWithListener serves HTTP on an already-bound listener (used for Route B
+// hot-reload FD handoff as well as normal Start()).
+func (s *Server) StartWithListener(ln net.Listener) error {
+	if ln == nil {
+		return errors.New("HTTP listener is nil")
+	}
+	addr := ln.Addr().String()
+	wrapped := &onceCloseListener{Listener: ln}
+	s.listenerMu.Lock()
+	s.acceptStopped.Store(false)
+	s.listener = wrapped
 	s.server = &http.Server{
 		Addr:              addr,
 		Handler:           s.engine,
@@ -550,10 +588,51 @@ func (s *Server) Start() error {
 		WriteTimeout:      60 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
+	s.listenerMu.Unlock()
 
 	log.Printf("HTTP 服务器启动在 %s", addr)
-	if err := s.server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+	err := s.server.Serve(wrapped)
+	if err != nil && !errors.Is(err, http.ErrServerClosed) && !s.acceptStopped.Load() {
 		return err
+	}
+	return nil
+}
+
+// StopAccepting closes the listener without terminating active connections so
+// in-flight requests drain while a successor worker takes over accepting.
+// Keep-alives are disabled so persistent clients reconnect to the new worker.
+func (s *Server) StopAccepting() error {
+	s.listenerMu.Lock()
+	ln := s.listener
+	httpSrv := s.server
+	s.acceptStopped.Store(true)
+	s.listenerMu.Unlock()
+	if httpSrv != nil {
+		httpSrv.SetKeepAlivesEnabled(false)
+	}
+	if ln == nil {
+		return nil
+	}
+	if err := ln.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+		return err
+	}
+	return nil
+}
+
+// CheckReadiness verifies database and Redis connectivity without listening.
+func (s *Server) CheckReadiness(ctx context.Context) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	checkCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	if err := gormdb.PingContext(checkCtx); err != nil {
+		return fmt.Errorf("database not ready: %w", err)
+	}
+	if s.health != nil && s.health.redis != nil {
+		if err := s.health.redis.Ping(checkCtx).Err(); err != nil {
+			return fmt.Errorf("redis not ready: %w", err)
+		}
 	}
 	return nil
 }
@@ -563,11 +642,15 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	if s.health != nil {
 		defer func() { _ = s.health.redis.Close() }()
 	}
-	if s.server == nil {
+	s.listenerMu.Lock()
+	httpSrv := s.server
+	s.acceptStopped.Store(true)
+	s.listenerMu.Unlock()
+	if httpSrv == nil {
 		return nil
 	}
 	log.Println("正在关闭 HTTP 服务器...")
-	if err := s.server.Shutdown(ctx); err != nil {
+	if err := httpSrv.Shutdown(ctx); err != nil {
 		log.Printf("HTTP 服务器关闭失败: %v", err)
 		return err
 	}

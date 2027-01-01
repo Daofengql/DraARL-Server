@@ -74,26 +74,7 @@ func HandleJWTAuthPacket(packet *protocol.DraARLv1Packet, realAddr *net.UDPAddr,
 		GhostProtocolVersion: request.Version, GhostCapabilities: append([]string(nil), request.Capabilities...),
 	}
 
-	controller := ghostsession.Controller{
-		ApplyRouting: func(next ghostsession.Routing) error {
-			state := device.RuntimeSnapshot()
-			if state.GhostSessionID != "" && GlobalUDPGhostManager.GetSession(state.GhostSessionID) == device {
-				return applyAuthenticatedUDPGhostRouting(GlobalUDPGhostManager, device, next, ActivateCenterLocalDevice)
-			}
-			device.UpdateRuntime(func(current *models.Device) {
-				current.GroupID = next.TxGroupID
-				current.GhostRxGroupIDs = append([]int(nil), next.RxGroupIDs...)
-			})
-			return nil
-		},
-		Disconnect: func(string) {
-			state := device.RuntimeSnapshot()
-			removed := GlobalUDPGhostManager.RemoveSession(state.GhostSessionID)
-			if removed != nil {
-				RevokeCenterLocalDevice(removed)
-			}
-		},
-	}
+	controller := newUDPGhostController(device)
 	session, err := ghostsession.Global.Register(ghostsession.Registration{
 		ClientInstanceID: request.ClientInstanceID,
 		OwnerID:          user.ID, Username: user.Name, CallSign: user.CallSign, Nickname: user.NickName,
@@ -157,6 +138,29 @@ func HandleJWTAuthPacket(packet *protocol.DraARLv1Packet, realAddr *net.UDPAddr,
 	})
 	log.Printf("[UDP-JWT] authenticated: session=%s user=%s model=%d tx=%d rx=%v",
 		ghostsession.ShortID(session.SessionID), user.Name, packet.DevModel, session.TxGroupID, session.RxGroupIDs)
+}
+
+func newUDPGhostController(device *models.Device) ghostsession.Controller {
+	return ghostsession.Controller{
+		ApplyRouting: func(next ghostsession.Routing) error {
+			state := device.RuntimeSnapshot()
+			if state.GhostSessionID != "" && GlobalUDPGhostManager.GetSession(state.GhostSessionID) == device {
+				return applyAuthenticatedUDPGhostRouting(GlobalUDPGhostManager, device, next, ActivateCenterLocalDevice)
+			}
+			device.UpdateRuntime(func(current *models.Device) {
+				current.GroupID = next.TxGroupID
+				current.GhostRxGroupIDs = append([]int(nil), next.RxGroupIDs...)
+			})
+			return nil
+		},
+		Disconnect: func(string) {
+			state := device.RuntimeSnapshot()
+			removed := GlobalUDPGhostManager.RemoveSession(state.GhostSessionID)
+			if removed != nil {
+				RevokeCenterLocalDevice(removed)
+			}
+		},
+	}
 }
 
 func applyAuthenticatedUDPGhostRouting(manager *UDPGhostManager, device *models.Device, next ghostsession.Routing, project func(*models.Device) error) error {

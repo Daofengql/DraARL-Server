@@ -1,6 +1,7 @@
 package udphub
 
 import (
+	"context"
 	"sync"
 	"time"
 )
@@ -100,4 +101,51 @@ func IsAcceptedVoiceDomainQuiet(groupIDs []int, now time.Time, quietWindow time.
 		return latest, true
 	}
 	return latest, !now.Before(latest.Add(quietWindow))
+}
+
+// LastGlobalAcceptedVoiceAt returns the newest accepted voice timestamp across
+// all groups in this process, or zero if no voice has been accepted yet.
+func LastGlobalAcceptedVoiceAt() time.Time {
+	acceptedVoiceActivity.RLock()
+	defer acceptedVoiceActivity.RUnlock()
+	var latest time.Time
+	for _, acceptedAt := range acceptedVoiceActivity.byGroup {
+		if latest.Before(acceptedAt) {
+			latest = acceptedAt
+		}
+	}
+	return latest
+}
+
+// WaitForVoiceQuietWindow waits briefly for ongoing voice activity to pause
+// before handing off the UDP socket during a hot reload.
+func WaitForVoiceQuietWindow(ctx context.Context, quietWindow, maxWait time.Duration) bool {
+	if quietWindow <= 0 {
+		return true
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	deadline := time.Time{}
+	if maxWait > 0 {
+		deadline = time.Now().Add(maxWait)
+	}
+	const pollInterval = 50 * time.Millisecond
+	ticker := time.NewTicker(pollInterval)
+	defer ticker.Stop()
+
+	for {
+		latest := LastGlobalAcceptedVoiceAt()
+		if latest.IsZero() || time.Since(latest) >= quietWindow {
+			return true
+		}
+		if !deadline.IsZero() && !time.Now().Before(deadline) {
+			return false
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-ticker.C:
+		}
+	}
 }

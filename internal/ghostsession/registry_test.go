@@ -283,3 +283,61 @@ func TestRegistryConcurrentSessionLifecycle(t *testing.T) {
 	}
 	mutationWG.Wait()
 }
+
+func TestRegistryRestoreSessionPreservesIdentityAndRejectsConflicts(t *testing.T) {
+	registry := NewRegistry(4, 4)
+	instanceID := uuid.NewString()
+	created := time.Unix(100, 0)
+	activity := time.Unix(200, 0)
+	want := Session{
+		SessionID:        "ghost-fixed-id-1",
+		SessionTag:       0x12345678,
+		ClientInstanceID: instanceID,
+		OwnerID:          7,
+		Username:         "alice",
+		CallSign:         "BG7AAA",
+		Nickname:         "Alice",
+		DevModel:         101,
+		SSID:             101,
+		Transport:        TransportUDP,
+		Endpoint:         "198.51.100.10:50000",
+		ProtocolVersion:  1,
+		Capabilities:     []string{CapabilitySourceGroupV1, CapabilityMultiReceiveV1},
+		CreatedAt:        created,
+		LastActivity:     activity,
+		TxGroupID:        1000,
+		RxGroupIDs:       []int{1000, 1002},
+		DisableRecv:      true,
+	}
+
+	got, err := registry.RestoreSession(want, Controller{})
+	if err != nil {
+		t.Fatalf("RestoreSession failed: %v", err)
+	}
+	if got.SessionID != want.SessionID || got.SessionTag != want.SessionTag || !got.Connected || !got.DisableRecv {
+		t.Fatalf("unexpected restored session: %+v", got)
+	}
+	if !got.CreatedAt.Equal(created) || !got.LastActivity.Equal(activity) {
+		t.Fatalf("timestamps not preserved: created=%v activity=%v", got.CreatedAt, got.LastActivity)
+	}
+	byTag, ok := registry.FindByTag(want.SessionTag)
+	if !ok || byTag.SessionID != want.SessionID {
+		t.Fatalf("FindByTag failed: ok=%t session=%+v", ok, byTag)
+	}
+
+	// Duplicate SessionID
+	dupID := want
+	dupID.SessionTag = 0x87654321
+	dupID.ClientInstanceID = uuid.NewString()
+	if _, err := registry.RestoreSession(dupID, Controller{}); !errors.Is(err, ErrSessionConflict) {
+		t.Fatalf("expected ErrSessionConflict for duplicate id, got %v", err)
+	}
+
+	// Duplicate SessionTag
+	dupTag := want
+	dupTag.SessionID = "ghost-fixed-id-2"
+	dupTag.ClientInstanceID = uuid.NewString()
+	if _, err := registry.RestoreSession(dupTag, Controller{}); !errors.Is(err, ErrSessionConflict) {
+		t.Fatalf("expected ErrSessionConflict for duplicate tag, got %v", err)
+	}
+}

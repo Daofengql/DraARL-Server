@@ -52,6 +52,76 @@ func ensureMigrationTable(db *gorm.DB) error {
 	return db.AutoMigrate(&schemaMigration{})
 }
 
+type migrationLedgerState struct {
+	HasTable       bool
+	HasStateColumn bool
+	HasRunning     bool
+	Running        []int
+	Version        int
+}
+
+// inspectMigrationLedgerReadOnly reads schema_migrations without creating or
+// altering tables so pre-stop checks remain strictly read-only.
+func inspectMigrationLedgerReadOnly(db *gorm.DB) (migrationLedgerState, error) {
+	if db == nil {
+		return migrationLedgerState{}, errors.New("inspect migration ledger requires database")
+	}
+	if !db.Migrator().HasTable(migrationVersionTable) {
+		return migrationLedgerState{HasTable: false}, nil
+	}
+	if !db.Migrator().HasColumn(&schemaMigration{}, "state") {
+		var versions []int
+		if err := db.Table(migrationVersionTable).Order("version ASC").Pluck("version", &versions).Error; err != nil {
+			return migrationLedgerState{}, fmt.Errorf("read migration versions: %w", err)
+		}
+		version, err := validateAppliedMigrationVersions(versions)
+		if err != nil {
+			return migrationLedgerState{}, err
+		}
+		return migrationLedgerState{
+			HasTable:       true,
+			HasStateColumn: false,
+			Version:        version,
+		}, nil
+	}
+	var records []schemaMigration
+	if err := db.Order("version ASC").Find(&records).Error; err != nil {
+		return migrationLedgerState{}, fmt.Errorf("read migration ledger: %w", err)
+	}
+	return classifyMigrationLedgerRecords(records)
+}
+
+func classifyMigrationLedgerRecords(records []schemaMigration) (migrationLedgerState, error) {
+	completed := make([]int, 0, len(records))
+	var running []int
+	for _, record := range records {
+		state := strings.ToLower(strings.TrimSpace(record.State))
+		switch state {
+		case "", migrationStateCompleted:
+			completed = append(completed, record.Version)
+		case migrationStateRunning:
+			if record.Version > CurrentMigrationVersion {
+				return migrationLedgerState{}, fmt.Errorf("database migration version %d is newer than supported version %d", record.Version, CurrentMigrationVersion)
+			}
+			running = append(running, record.Version)
+		default:
+			return migrationLedgerState{}, fmt.Errorf("database migration version %d has unknown state %q", record.Version, record.State)
+		}
+	}
+	version, err := validateAppliedMigrationVersions(completed)
+	if err != nil {
+		return migrationLedgerState{}, err
+	}
+	sort.Ints(running)
+	return migrationLedgerState{
+		HasTable:       true,
+		HasStateColumn: true,
+		HasRunning:     len(running) > 0,
+		Running:        running,
+		Version:        version,
+	}, nil
+}
+
 // appliedMigrationVersion 读取当前已应用的迁移版本；无记录视为 0。
 func appliedMigrationVersion(db *gorm.DB) (int, error) {
 	if err := ensureMigrationTable(db); err != nil {

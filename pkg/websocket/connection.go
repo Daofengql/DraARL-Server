@@ -614,7 +614,11 @@ func (d *WSDevice) writerLoop(writeCh *writeQueue, closeCh <-chan struct{}) {
 			continue
 		}
 		// 【写超时】慢/死对端写缓冲打满时不再无限阻塞 writer
-		if err := d.Conn.SetWriteDeadline(time.Now().Add(wsWriteTimeout)); err != nil {
+		deadline := wsWriteTimeout
+		if req.messageType == websocket.CloseMessage {
+			deadline = 2 * time.Second
+		}
+		if err := d.Conn.SetWriteDeadline(time.Now().Add(deadline)); err != nil {
 			req.payload.release()
 			wsWritesDrained.Add(1)
 			return
@@ -622,6 +626,10 @@ func (d *WSDevice) writerLoop(writeCh *writeQueue, closeCh <-chan struct{}) {
 		err := d.Conn.WriteMessage(req.messageType, req.payload.data)
 		req.payload.release()
 		wsWritesDrained.Add(1)
+		if req.messageType == websocket.CloseMessage {
+			_ = d.Conn.Close()
+			return
+		}
 		if err != nil {
 			slog.Warn("websocket asynchronous write failed", "device_id", d.GetIdentifier(), "error", err)
 			return
@@ -758,6 +766,62 @@ func (d *WSDevice) StopWriter() {
 		queue.close()
 		drainWriteRequests(queue)
 	}
+}
+
+// pushClosePriority 清空排队中的语音帧并立即压入 CloseMessage，
+// 确保断连原因通过 writerLoop 串行送达客户端而不产生并发写冲突。
+func (d *WSDevice) pushClosePriority(code int, reason string) bool {
+	if d == nil {
+		return false
+	}
+	d.writeMu.Lock()
+	queue := d.writeCh
+	d.writeMu.Unlock()
+	if queue == nil {
+		return false
+	}
+	payload := newSharedWritePayload(websocket.FormatCloseMessage(code, reason))
+	req := &writeRequest{
+		messageType: websocket.CloseMessage,
+		payload:     payload,
+		enqueuedAt:  time.Now(),
+	}
+	queue.mu.Lock()
+	if queue.closed {
+		queue.mu.Unlock()
+		payload.release()
+		return false
+	}
+	oldLen := len(queue.items)
+	kept := queue.items[:0]
+	for _, item := range queue.items {
+		if isVoiceWriteRequest(item) {
+			if item.payload != nil {
+				item.payload.release()
+				wsWritesDrained.Add(1)
+			}
+			continue
+		}
+		kept = append(kept, item)
+	}
+	clear(queue.items[len(kept):oldLen])
+	if len(kept) >= queue.capacity {
+		evicted := kept[0]
+		copy(kept, kept[1:])
+		kept[len(kept)-1] = nil
+		kept = kept[:len(kept)-1]
+		if evicted != nil && evicted.payload != nil {
+			evicted.payload.release()
+			wsWritesDrained.Add(1)
+		}
+	}
+	queue.items = kept
+	queue.rewindIfNeededLocked()
+	queue.items = append(queue.items, req)
+	queue.mu.Unlock()
+	wsWritesQueued.Add(1)
+	queue.signal()
+	return true
 }
 
 // WritePing 通过异步通道发送 Ping 消息
@@ -1274,6 +1338,66 @@ func (m *WSConnectionManager) SetDeviceRouting(device *WSDevice, routing ghostse
 	slog.Info("ghost session routing changed", "session_id", ghostsession.ShortID(device.SessionID), "tx_group", routing.TxGroupID, "rx_groups", routing.RxGroupIDs)
 	sendRoutingUpdated(device)
 	return nil
+}
+
+// CloseAllForHandoff sends RFC 6455 Going Away (1001) to all active WebSocket
+// device and monitor connections so clients reconnect promptly to the successor worker.
+func (m *WSConnectionManager) CloseAllForHandoff(reason string) int {
+	if m == nil {
+		return 0
+	}
+	seen := make(map[*WSDevice]struct{})
+	devices := make([]*WSDevice, 0)
+	for i := 0; i < shardCount; i++ {
+		shard := m.shards[i]
+		shard.mu.RLock()
+		for _, dev := range shard.connMap {
+			if dev == nil {
+				continue
+			}
+			if _, ok := seen[dev]; !ok {
+				seen[dev] = struct{}{}
+				devices = append(devices, dev)
+			}
+		}
+		for _, dev := range shard.ghostDevices {
+			if dev == nil {
+				continue
+			}
+			if _, ok := seen[dev]; !ok {
+				seen[dev] = struct{}{}
+				devices = append(devices, dev)
+			}
+		}
+		shard.mu.RUnlock()
+	}
+
+	for _, dev := range devices {
+		m.UnregisterDevice(dev)
+		if dev.Conn == nil {
+			dev.StopWriter()
+			continue
+		}
+		if !dev.pushClosePriority(websocket.CloseGoingAway, reason) {
+			dev.StopWriter()
+			_ = dev.Conn.Close()
+		}
+	}
+
+	m.monitor.mu.RLock()
+	monitors := make([]*MonitorConn, 0, len(m.monitor.conns))
+	for _, mc := range m.monitor.conns {
+		if mc != nil {
+			monitors = append(monitors, mc)
+		}
+	}
+	m.monitor.mu.RUnlock()
+
+	for _, mc := range monitors {
+		m.disconnectMonitorConn(mc, websocket.CloseGoingAway, reason)
+	}
+
+	return len(devices) + len(monitors)
 }
 
 // ErrDeviceNotFound 设备未找到错误

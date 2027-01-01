@@ -232,6 +232,92 @@ func (r *Registry) Register(registration Registration, controller Controller) (S
 	return cloneSession(session), nil
 }
 
+// RestoreSession re-registers an authenticated session from a hot-reload
+// snapshot while preserving its exact SessionID and SessionTag.
+func (r *Registry) RestoreSession(snapshot Session, controller Controller) (Session, error) {
+	sessionID := strings.TrimSpace(snapshot.SessionID)
+	if sessionID == "" || snapshot.SessionTag == 0 {
+		return Session{}, ErrSessionConflict
+	}
+	clientInstanceID, err := NormalizeClientInstanceID(snapshot.ClientInstanceID)
+	if err != nil {
+		return Session{}, err
+	}
+	if err := ValidateCapabilities(snapshot.Capabilities); err != nil {
+		return Session{}, err
+	}
+	routing, err := r.normalizeRouting(snapshot.Routing())
+	if err != nil {
+		return Session{}, err
+	}
+	if snapshot.OwnerID <= 0 || snapshot.Transport == "" {
+		return Session{}, fmt.Errorf("owner and transport are required")
+	}
+	now := time.Now()
+	createdAt := snapshot.CreatedAt
+	if createdAt.IsZero() {
+		createdAt = now
+	}
+	lastActivity := snapshot.LastActivity
+	if lastActivity.IsZero() {
+		lastActivity = now
+	}
+
+	key := instanceKey(snapshot.OwnerID, snapshot.DevModel, clientInstanceID)
+	var replaced *registryEntry
+	r.mutationMu.Lock()
+	r.mu.Lock()
+	if r.sessions[sessionID] != nil || r.tagSessions[snapshot.SessionTag] != "" {
+		r.mu.Unlock()
+		r.mutationMu.Unlock()
+		return Session{}, ErrSessionConflict
+	}
+	oldSessionID := r.instanceSessions[key]
+	ownerSet := r.ownerSessions[snapshot.OwnerID]
+	ownerCount := len(ownerSet)
+	if oldSessionID != "" {
+		ownerCount--
+	}
+	if ownerCount >= r.maxOwnerSessions {
+		r.sessionLimitRejects.Add(1)
+		r.mu.Unlock()
+		r.mutationMu.Unlock()
+		return Session{}, fmt.Errorf("%w: active=%d limit=%d", ErrSessionLimit, ownerCount, r.maxOwnerSessions)
+	}
+	if oldSessionID != "" {
+		replaced = r.removeLocked(oldSessionID)
+	}
+	session := Session{
+		SessionID: sessionID, SessionTag: snapshot.SessionTag, ClientInstanceID: clientInstanceID,
+		OwnerID: snapshot.OwnerID, Username: snapshot.Username, CallSign: snapshot.CallSign,
+		Nickname: snapshot.Nickname, DevModel: snapshot.DevModel, SSID: snapshot.SSID,
+		Transport: snapshot.Transport, Endpoint: snapshot.Endpoint, ProtocolVersion: snapshot.ProtocolVersion,
+		Capabilities: normalizeCapabilities(snapshot.Capabilities), CreatedAt: createdAt, LastActivity: lastActivity, Connected: true,
+		TxGroupID: routing.TxGroupID, RxGroupIDs: routing.RxGroupIDs,
+		DisableSend: snapshot.DisableSend, DisableRecv: snapshot.DisableRecv,
+	}
+	entry := &registryEntry{session: session, controller: controller}
+	r.sessions[session.SessionID] = entry
+	if r.ownerSessions[session.OwnerID] == nil {
+		r.ownerSessions[session.OwnerID] = make(map[string]struct{})
+	}
+	r.ownerSessions[session.OwnerID][session.SessionID] = struct{}{}
+	r.instanceSessions[key] = session.SessionID
+	r.tagSessions[session.SessionTag] = session.SessionID
+	r.mu.Unlock()
+	r.mutationMu.Unlock()
+
+	if replaced != nil && replaced.controller.Disconnect != nil {
+		replaced.controller.Disconnect("client_instance_reconnected")
+	}
+	r.registrations.Add(1)
+	if replaced != nil {
+		r.replacements.Add(1)
+		r.removals.Add(1)
+	}
+	return cloneSession(session), nil
+}
+
 func (r *Registry) normalizeRouting(routing Routing) (Routing, error) {
 	normalized, err := NormalizeRouting(routing, r.maxSubscriptions)
 	if errors.Is(err, ErrSubscriptionLimit) {

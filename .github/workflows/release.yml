@@ -11,7 +11,49 @@ permissions:
   contents: write
 
 jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.5'
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.2'
+          cache: npm
+          cache-dependency-path: www/package-lock.json
+
+      - name: Verify frontend
+        working-directory: ./www
+        run: |
+          npm ci
+          npm run lint -- --max-warnings=0
+          npm run typecheck
+          npm test
+          npm audit --registry=https://registry.npmjs.org
+          npm audit --omit=dev --registry=https://registry.npmjs.org
+
+      - name: Verify backend
+        run: |
+          go test -count=1 ./cmd/... ./internal/... ./pkg/... ./test/... ./tools/...
+          go test -race -count=1 ./internal/hotreload ./cmd/draarl-master
+          go vet ./cmd/... ./internal/... ./pkg/... ./test/... ./tools/...
+          go run ./tools/openapi -check
+
+      - name: Verify deployment script
+        run: |
+          bash -n deploy/supervisor/deploy.sh deploy/supervisor/ssh-entrypoint.sh
+          python3 deploy/supervisor/test_deploy.py
+
   build:
+    needs: verify
     runs-on: ubuntu-latest
     strategy:
       # 矩阵构建：定义需要编译的所有目标平台和架构的组合
@@ -91,12 +133,21 @@ jobs:
             -tags=embed \
             -o ${{ matrix.filename }} \
             ./cmd/draarl
+          if [ "${{ matrix.goos }}" != "windows" ]; then
+            go build \
+              -ldflags="-s -w" \
+              -o DraARL-master-${{ matrix.goos }}-${{ matrix.goarch }} \
+              ./cmd/draarl-master
+          fi
 
       - name: Create package
         run: |
           # 创建一个临时打包目录，放入可执行文件和示例配置文件
           mkdir -p package
           cp ${{ matrix.filename }} package/
+          if [ "${{ matrix.goos }}" != "windows" ]; then
+            cp DraARL-master-${{ matrix.goos }}-${{ matrix.goarch }} package/
+          fi
           cp config.yaml.example package/config.yaml
 
           # 根据平台差异，将文件打包为 zip 或 tar.gz

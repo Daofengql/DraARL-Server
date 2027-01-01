@@ -6,3 +6,6 @@ HEALTH_URL=http://127.0.0.1:9000/readyz
 VERSION_URL=http://127.0.0.1:9000/api/platform/info
 STATE_DIR=/var/lib/draarl-deploy
 APP_CONFIG=/srv/draarl/config.yaml
+# Optional Route B zero-downtime hot-reload (leave MASTER_CTL_SOCK empty for Route A):
+# MASTER_BIN=/usr/local/sbin/draarl-master
+# MASTER_CTL_SOCK=/var/lib/draarl-deploy/master.sock

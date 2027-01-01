@@ -6,6 +6,7 @@ import (
 	"net"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"draarl/internal/config"
@@ -38,22 +39,28 @@ func waitWithShutdown(d time.Duration) bool {
 
 // StartUDPServer 启动 UDP 服务器（DraARLv1 协议）
 func StartUDPServer(port int) error {
-	return startDraARLServer(port, nil)
+	return startDraARLServer(port, UDPStartOptions{}, nil)
 }
 
 // StartUDPServerWithReady reports the bind/pipeline initialization result
 // exactly once. The service continues running until StopUDPServer is called.
 // Site media attaches only after the shared device UDP socket is bound.
 func StartUDPServerWithReady(port int, ready chan<- error) error {
-	return startDraARLServer(port, ready)
+	return startDraARLServer(port, UDPStartOptions{}, ready)
+}
+
+// StartUDPServerWithOptions starts the UDP server with optional inherited
+// socket and hot-reload snapshot state.
+func StartUDPServerWithOptions(port int, opts UDPStartOptions, ready chan<- error) error {
+	return startDraARLServer(port, opts, ready)
 }
 
 // StartDraARLServer 启动 DraARLv1 协议的 UDP 服务器
 func StartDraARLServer(port int) error {
-	return startDraARLServer(port, nil)
+	return startDraARLServer(port, UDPStartOptions{}, nil)
 }
 
-func startDraARLServer(port int, ready chan<- error) (result error) {
+func startDraARLServer(port int, opts UDPStartOptions, ready chan<- error) (result error) {
 	reported := false
 	report := func(err error) {
 		if ready == nil || reported {
@@ -68,30 +75,39 @@ func startDraARLServer(port int, ready chan<- error) (result error) {
 		}
 	}()
 	network := "udp"
-	host := ""
-	if cfg := config.TryGet(); cfg != nil {
-		host = strings.TrimSpace(cfg.System.Host)
-		if ip := net.ParseIP(host); ip != nil {
-			if ip.To4() != nil {
-				network = "udp4"
-			} else {
-				network = "udp6"
+	var conn *net.UDPConn
+	if opts.InheritedConn != nil {
+		conn = opts.InheritedConn
+		if local := conn.LocalAddr(); local != nil {
+			network = local.Network()
+		}
+	} else {
+		host := ""
+		if cfg := config.TryGet(); cfg != nil {
+			host = strings.TrimSpace(cfg.System.Host)
+			if ip := net.ParseIP(host); ip != nil {
+				if ip.To4() != nil {
+					network = "udp4"
+				} else {
+					network = "udp6"
+				}
 			}
 		}
-	}
-	addr, err := net.ResolveUDPAddr(network, net.JoinHostPort(host, strconv.Itoa(port)))
-	if err != nil {
-		result = fmt.Errorf("resolve UDP address failed: %w", err)
-		return result
-	}
+		addr, err := net.ResolveUDPAddr(network, net.JoinHostPort(host, strconv.Itoa(port)))
+		if err != nil {
+			result = fmt.Errorf("resolve UDP address failed: %w", err)
+			return result
+		}
 
-	conn, err := net.ListenUDP(network, addr)
-	if err != nil {
-		result = fmt.Errorf("listen UDP failed: %w", err)
-		return result
+		conn, err = net.ListenUDP(network, addr)
+		if err != nil {
+			result = fmt.Errorf("listen UDP failed: %w", err)
+			return result
+		}
 	}
 	configureUDPSocketBuffers(conn)
 
+	udpShutdownOnce = sync.Once{}
 	globalConn = conn
 	udpShutdown = make(chan struct{})
 	ResetAcceptedVoiceActivity(time.Now())
@@ -119,11 +135,16 @@ func startDraARLServer(port int, ready chan<- error) (result error) {
 	initDeviceMACStore(config.Get())
 
 	// Cold startup discards persisted online state; transports must authenticate again.
-	deviceRepo := gormdb.NewDeviceRepository()
-	if err := deviceRepo.MarkAllDevicesOffline(); err != nil {
-		log.Printf("[UDP] Reset persisted device online flags failed: %v", err)
+	// Managed hot-reload skips this reset so live devices are not flipped offline during handoff.
+	if !opts.SkipOfflineReset {
+		deviceRepo := gormdb.NewDeviceRepository()
+		if err := deviceRepo.MarkAllDevicesOffline(); err != nil {
+			log.Printf("[UDP] Reset persisted device online flags failed: %v", err)
+		} else {
+			log.Printf("[UDP] Reset persisted device online flags on startup")
+		}
 	} else {
-		log.Printf("[UDP] Reset persisted device online flags on startup")
+		log.Printf("[UDP] Skipping offline reset for hot-reload startup")
 	}
 
 	// ==========================================
@@ -133,6 +154,9 @@ func startDraARLServer(port int, ready chan<- error) (result error) {
 
 	// 加载所有设备
 	loadAllDevices()
+	if opts.InitialHandoffState != nil {
+		RestoreRuntimeHandoffSnapshot(opts.InitialHandoffState)
+	}
 
 	// 启动设备在线检查
 	go checkDeviceOnline()
@@ -166,11 +190,18 @@ func startDraARLServer(port int, ready chan<- error) (result error) {
 
 // StopUDPServer 停止 UDP 服务器
 func StopUDPServer() {
+	stopUDPRuntime(nil)
+}
+
+func stopUDPRuntime(afterDrain func()) {
 	udpShutdownOnce.Do(func() {
 		// StartDraARLServer can fail before creating the shutdown channel
 		// (for example when the configured port is already in use). Keep the
 		// process-level shutdown path idempotent instead of panicking there.
 		if udpShutdown == nil && globalConn == nil {
+			if afterDrain != nil {
+				afterDrain()
+			}
 			return
 		}
 		if udpShutdown != nil {
@@ -186,6 +217,10 @@ func StopUDPServer() {
 		stopUDPPipeline()
 		// 【H5 安全修复】关闭心跳异步认证 worker 池
 		stopDeviceAuthWorkers()
+
+		if afterDrain != nil {
+			afterDrain()
+		}
 
 		globalConn = nil
 

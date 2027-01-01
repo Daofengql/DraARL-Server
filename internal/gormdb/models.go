@@ -872,12 +872,13 @@ func isBcryptPasswordHash(value string) bool {
 	return err == nil
 }
 
-// migrateCoreSchema 执行幂等的 GORM schema 同步（仅在结构差异时发 ALTER）。
-func migrateCoreSchema(db *gorm.DB) error {
-	models := []struct {
-		name  string
-		value interface{}
-	}{
+type schemaModel struct {
+	name  string
+	value any
+}
+
+func coreSchemaModels() []schemaModel {
+	return []schemaModel{
 		{"users", &User{}}, {"devices", &Device{}}, {"groups", &Group{}}, {"group_links", &GroupLink{}},
 		{"inter_center_links", &InterCenterLink{}}, {"center_peer_invites", &CenterPeerInvite{}}, {"relays", &Relay{}},
 		{"operator_logs", &OperatorLog{}}, {"operator_certs", &OperatorCert{}}, {"site_configs", &SiteConfig{}}, {"group_members", &GroupMember{}},
@@ -888,7 +889,11 @@ func migrateCoreSchema(db *gorm.DB) error {
 		{"client_resource_artifact_targets", &ClientResourceArtifactTarget{}}, {"broadcast_audio", &broadcastmodel.BroadcastAudio{}},
 		{"broadcast_schedules", &broadcastmodel.BroadcastSchedule{}}, {"virtual_group_broadcast_policies", &broadcastmodel.VirtualGroupBroadcastPolicy{}}, {"broadcast_runs", &broadcastmodel.BroadcastRun{}},
 	}
-	for _, model := range models {
+}
+
+// migrateCoreSchema 执行幂等的 GORM schema 同步（仅在结构差异时发 ALTER）。
+func migrateCoreSchema(db *gorm.DB) error {
+	for _, model := range coreSchemaModels() {
 		if err := db.AutoMigrate(model.value); err != nil {
 			return fmt.Errorf("migrate %s: %w", model.name, err)
 		}
@@ -898,8 +903,15 @@ func migrateCoreSchema(db *gorm.DB) error {
 
 // ValidateDefaultPublicGroup checks the protocol fallback before serving users.
 func ValidateDefaultPublicGroup() error {
+	return validateDefaultPublicGroupDB(Get())
+}
+
+func validateDefaultPublicGroupDB(db *gorm.DB) error {
+	if db == nil {
+		return errors.New("validate default public group requires database")
+	}
 	var group Group
-	if err := Get().First(&group, protocolmodels.GroupIDPublicMin).Error; err != nil {
+	if err := db.First(&group, protocolmodels.GroupIDPublicMin).Error; err != nil {
 		return fmt.Errorf("default public group 999 is missing: %w", err)
 	}
 	if group.Type != protocolmodels.GroupTypeRelay || group.Status != 1 || group.IsVirtual {
@@ -1005,12 +1017,7 @@ func migrateSchemaV1(db *gorm.DB) error {
 	log.Println("[Migration Info] 正在启动 GORM 核心迁移机制，建立级联外键约束...")
 	// Keep individual model names in the error. A single giant AutoMigrate call
 	// otherwise hides which newly added relation prevented startup.
-	for _, model := range []struct {
-		name  string
-		value interface{}
-	}{
-		{"users", &User{}}, {"devices", &Device{}}, {"groups", &Group{}}, {"group_links", &GroupLink{}}, {"inter_center_links", &InterCenterLink{}}, {"center_peer_invites", &CenterPeerInvite{}}, {"relays", &Relay{}}, {"operator_logs", &OperatorLog{}}, {"operator_certs", &OperatorCert{}}, {"site_configs", &SiteConfig{}}, {"group_members", &GroupMember{}}, {"comm_records", &CommRecord{}}, {"comm_record_delivery_groups", &CommRecordDeliveryGroup{}}, {"assets", &Asset{}}, {"user_device_preferences", &UserDevicePreference{}}, {"ghost_client_preferences", &GhostClientPreference{}}, {"ghost_client_subscriptions", &GhostClientSubscription{}}, {"device_configs", &DeviceConfig{}}, {"logbooks", &Logbook{}}, {"user_radio_presets", &UserRadioPreset{}}, {"firmware_releases", &FirmwareRelease{}}, {"client_resources", &ClientResource{}}, {"client_resource_releases", &ClientResourceRelease{}}, {"client_resource_artifacts", &ClientResourceArtifact{}}, {"client_resource_artifact_targets", &ClientResourceArtifactTarget{}}, {"broadcast_audio", &broadcastmodel.BroadcastAudio{}}, {"broadcast_schedules", &broadcastmodel.BroadcastSchedule{}}, {"virtual_group_broadcast_policies", &broadcastmodel.VirtualGroupBroadcastPolicy{}}, {"broadcast_runs", &broadcastmodel.BroadcastRun{}},
-	} {
+	for _, model := range coreSchemaModels() {
 		if err = db.AutoMigrate(model.value); err != nil {
 			return fmt.Errorf("migrate %s: %w", model.name, err)
 		}

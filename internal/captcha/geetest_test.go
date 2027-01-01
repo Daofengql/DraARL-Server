@@ -72,6 +72,22 @@ func TestParseGeetestProof(t *testing.T) {
 	}
 }
 
+func TestIsGeetestProofFresh(t *testing.T) {
+	now := time.Unix(1800000000, 0)
+	if !IsGeetestProofFresh(GeetestProof{GenTime: "1799999500"}, now, 10*time.Minute) {
+		t.Fatal("expected proof 500s old to be fresh")
+	}
+	if IsGeetestProofFresh(GeetestProof{GenTime: "1799999300"}, now, 10*time.Minute) {
+		t.Fatal("expected proof 700s old to be stale")
+	}
+	if IsGeetestProofFresh(GeetestProof{GenTime: "1800000700"}, now, 10*time.Minute) {
+		t.Fatal("expected proof 700s in future to be stale")
+	}
+	if IsGeetestProofFresh(GeetestProof{GenTime: "invalid"}, now, 10*time.Minute) {
+		t.Fatal("expected non-numeric gen_time to be rejected")
+	}
+}
+
 func TestGeetestVerifierVerify(t *testing.T) {
 	const testID = "0123456789abcdef0123456789abcdef"
 	const testKey = "my-geetest-secret-key"

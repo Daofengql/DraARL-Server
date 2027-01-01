@@ -72,7 +72,8 @@ func isSensitiveQueryKey(key string) bool {
 	case "token", "access_token", "refresh_token", "id_token", "jwt", "authorization",
 		"api_key", "apikey", "secret", "signature", "sig",
 		"code", "password", "session_id", "email_code", "captcha_code",
-		"geetest_captcha_key", "pass_token", "captcha_output", "sign_token":
+		"geetest_captcha_key", "pass_token", "captcha_output", "sign_token",
+		"exchange_ticket", "qr_token", "lot_number":
 		return true
 	default:
 		return false

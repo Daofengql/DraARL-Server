@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"draarl/internal/captcha"
 	"draarl/internal/gormdb"
@@ -154,12 +156,13 @@ func TestVerifyVendorCaptchaAndCrossProviderEnforcement(t *testing.T) {
 		return resp.Data.ID
 	}
 
+	freshGenTime := strconv.FormatInt(time.Now().Unix(), 10)
 	makeToken := func(lot string) string {
 		raw, _ := json.Marshal(captcha.GeetestProof{
 			LotNumber:     lot,
 			CaptchaOutput: "out",
 			PassToken:     "pass",
-			GenTime:       "1700000001",
+			GenTime:       freshGenTime,
 		})
 		return string(raw)
 	}
@@ -196,7 +199,7 @@ func TestVerifyVendorCaptchaAndCrossProviderEnforcement(t *testing.T) {
 		"lot_number":     "22222222222222222222222222222222",
 		"captcha_output": "out",
 		"pass_token":     "pass",
-		"gen_time":       "1700000002",
+		"gen_time":       freshGenTime,
 	})
 	req2 := httptest.NewRequest(http.MethodPost, "/api/captcha/verify", bytes.NewReader(body2))
 	req2.Header.Set("Content-Type", "application/json")

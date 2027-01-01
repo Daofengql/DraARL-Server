@@ -226,6 +226,13 @@ func VerifyVendorCaptcha(c *gin.Context) {
 		})
 		return
 	}
+	if !captcha.IsGeetestProofFresh(proof, time.Now(), 10*time.Minute) {
+		writeErrorResponse(c, http.StatusBadRequest, gin.H{
+			"code":    400,
+			"message": "安全验证已过期，请重新验证",
+		})
+		return
+	}
 
 	ctx := c.Request.Context()
 	cfg, err := loadFullCaptchaConfig(ctx)

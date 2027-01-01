@@ -143,8 +143,8 @@ func (s *Server) setupRoutes() {
 			auth.POST("/verify-email", handler.VerifyEmail)       // 验证邮箱（注册用）
 			auth.POST("/reset-password", handler.ResetPassword)   // 重置密码
 			auth.POST("/qr/create", middleware.QRLoginCreateRateLimit(), handler.CreateQRLogin)
-			auth.POST("/qr/status", handler.GetQRLoginStatus)
-			auth.POST("/qr/exchange", handler.ExchangeQRLogin)
+			auth.POST("/qr/status", middleware.QRLoginStatusRateLimit(), handler.GetQRLoginStatus)
+			auth.POST("/qr/exchange", middleware.QRLoginExchangeRateLimit(), handler.ExchangeQRLogin)
 		}
 
 		// 验证码路由（无需认证）
@@ -210,9 +210,9 @@ func (s *Server) setupRoutes() {
 			protected.POST("/sso/bind", handler.SSOBind)
 			protected.DELETE("/sso/unbind", handler.SSOUnbind)
 			protected.POST("/auth/ws-token/sync", handler.SyncWSTokenCookie)
-			protected.POST("/auth/qr/scan", handler.ScanQRLogin)
-			protected.POST("/auth/qr/confirm", handler.ConfirmQRLogin)
-			protected.POST("/auth/qr/reject", handler.RejectQRLogin)
+			protected.POST("/auth/qr/scan", middleware.QRLoginActionRateLimit(), handler.ScanQRLogin)
+			protected.POST("/auth/qr/confirm", middleware.QRLoginActionRateLimit(), handler.ConfirmQRLogin)
+			protected.POST("/auth/qr/reject", middleware.QRLoginActionRateLimit(), handler.RejectQRLogin)
 
 			// 当前用户信息（所有认证用户可访问）
 			protected.GET("/me", handler.GetCurrentUser)

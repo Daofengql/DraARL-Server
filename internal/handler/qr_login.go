@@ -24,6 +24,8 @@ import (
 const (
 	qrLoginTTL        = 120 * time.Second
 	qrLoginConfirmTTL = 30 * time.Second
+	qrPollCookieName  = "draarl_qr_poll"
+	qrPollCookiePath  = "/api/auth/qr"
 	qrStatusPending   = "pending"
 	qrStatusScanned   = "scanned"
 	qrStatusConfirmed = "confirmed"
@@ -34,6 +36,7 @@ const (
 
 type qrLoginSession struct {
 	Token             string    `json:"token"`
+	PollSecret        string    `json:"poll_secret,omitempty"`
 	Status            string    `json:"status"`
 	ClientIP          string    `json:"client_ip"`
 	IPLocation        string    `json:"ip_location,omitempty"`
@@ -236,10 +239,16 @@ func CreateQRLogin(c *gin.Context) {
 		writeErrorResponse(c, http.StatusInternalServerError, gin.H{"code": 500, "message": "生成二维码令牌失败"})
 		return
 	}
+	pollSecret, err := generateRandomHex(32)
+	if err != nil {
+		writeErrorResponse(c, http.StatusInternalServerError, gin.H{"code": 500, "message": "生成二维码会话凭证失败"})
+		return
+	}
 	now := time.Now()
 	clientIP := c.ClientIP()
 	session := &qrLoginSession{
 		Token:      token,
+		PollSecret: pollSecret,
 		Status:     qrStatusPending,
 		ClientIP:   clientIP,
 		IPLocation: getIPLocation(clientIP),
@@ -251,6 +260,16 @@ func CreateQRLogin(c *gin.Context) {
 		writeErrorResponse(c, http.StatusInternalServerError, gin.H{"code": 500, "message": "保存二维码会话失败"})
 		return
 	}
+	// #nosec G124 -- Secure follows validated request transport; HttpOnly and SameSite are set.
+	http.SetCookie(c.Writer, &http.Cookie{
+		Name:     qrPollCookieName,
+		Value:    pollSecret,
+		Path:     qrPollCookiePath,
+		MaxAge:   int(qrLoginTTL.Seconds()),
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		Secure:   shouldUseSecureCookie(c),
+	})
 	c.JSON(http.StatusOK, gin.H{
 		"code": 200,
 		"data": gin.H{
@@ -258,6 +277,39 @@ func CreateQRLogin(c *gin.Context) {
 			"qr_content": qrLoginURIPrefix + token,
 			"expires_in": int(qrLoginTTL.Seconds()),
 		},
+	})
+}
+
+func readQRPollCookie(c *gin.Context) string {
+	val, err := c.Cookie(qrPollCookieName)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(val)
+}
+
+func matchesQRPollSecret(c *gin.Context, session *qrLoginSession) bool {
+	if session == nil || !isValidQRToken(session.PollSecret) {
+		return false
+	}
+	pollSecret := readQRPollCookie(c)
+	if !isValidQRToken(pollSecret) {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(session.PollSecret), []byte(pollSecret)) == 1
+}
+
+func clearQRPollCookie(c *gin.Context) {
+	// #nosec G124 -- Secure follows validated request transport; HttpOnly and SameSite are set.
+	http.SetCookie(c.Writer, &http.Cookie{
+		Name:     qrPollCookieName,
+		Value:    "",
+		Path:     qrPollCookiePath,
+		MaxAge:   -1,
+		Expires:  time.Unix(1, 0),
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		Secure:   shouldUseSecureCookie(c),
 	})
 }
 
@@ -288,7 +340,7 @@ func GetQRLoginStatus(c *gin.Context) {
 		writeErrorResponse(c, http.StatusInternalServerError, gin.H{"code": 500, "message": "查询二维码状态失败"})
 		return
 	}
-	if !found || session == nil || time.Now().After(session.ExpiresAt) {
+	if !found || session == nil || time.Now().After(session.ExpiresAt) || !matchesQRPollSecret(c, session) {
 		c.JSON(http.StatusOK, gin.H{"code": 200, "data": gin.H{"status": qrStatusExpired, "expires_in": 0}})
 		return
 	}
@@ -389,12 +441,8 @@ func ConfirmQRLogin(c *gin.Context) {
 		writeErrorResponse(c, http.StatusGone, gin.H{"code": 410, "message": "二维码已过期"})
 		return
 	}
-	if session.Status == qrStatusScanned && session.ScannedByUserID != user.ID {
-		writeErrorResponse(c, http.StatusConflict, gin.H{"code": 409, "message": "该二维码已被其他账号扫描"})
-		return
-	}
-	if session.Status != qrStatusPending && session.Status != qrStatusScanned {
-		writeErrorResponse(c, http.StatusConflict, gin.H{"code": 409, "message": "二维码状态不可确认"})
+	if session.Status != qrStatusScanned || session.ScannedByUserID != user.ID {
+		writeErrorResponse(c, http.StatusConflict, gin.H{"code": 409, "message": "请先扫描二维码并核对登录信息"})
 		return
 	}
 	ticket, err := generateRandomHex(32)
@@ -466,12 +514,28 @@ func ExchangeQRLogin(c *gin.Context) {
 	}
 	token := strings.TrimSpace(req.Token)
 	ticket := strings.TrimSpace(req.ExchangeTicket)
-	if !isValidQRToken(token) || !isValidQRToken(ticket) {
+	pollSecret := readQRPollCookie(c)
+	if !isValidQRToken(token) || !isValidQRToken(ticket) || !isValidQRToken(pollSecret) {
 		writeErrorResponse(c, http.StatusUnauthorized, gin.H{"code": 401, "message": "扫码登录票据无效或已过期"})
 		return
 	}
 
-	session, found, err := currentQRLoginStore().GetDel(c.Request.Context(), token)
+	store := currentQRLoginStore()
+	peek, found, err := store.Get(c.Request.Context(), token)
+	if err != nil {
+		writeErrorResponse(c, http.StatusInternalServerError, gin.H{"code": 500, "message": "校验扫码票据失败"})
+		return
+	}
+	if !found || peek == nil || time.Now().After(peek.ExpiresAt) || peek.Status != qrStatusConfirmed {
+		writeErrorResponse(c, http.StatusUnauthorized, gin.H{"code": 401, "message": "扫码登录票据无效或已过期"})
+		return
+	}
+	if !isValidQRToken(peek.PollSecret) || subtle.ConstantTimeCompare([]byte(peek.PollSecret), []byte(pollSecret)) != 1 {
+		writeErrorResponse(c, http.StatusUnauthorized, gin.H{"code": 401, "message": "扫码登录会话不匹配"})
+		return
+	}
+
+	session, found, err := store.GetDel(c.Request.Context(), token)
 	if err != nil {
 		writeErrorResponse(c, http.StatusInternalServerError, gin.H{"code": 500, "message": "校验扫码票据失败"})
 		return
@@ -480,10 +544,12 @@ func ExchangeQRLogin(c *gin.Context) {
 		writeErrorResponse(c, http.StatusUnauthorized, gin.H{"code": 401, "message": "扫码登录票据无效或已过期"})
 		return
 	}
-	if subtle.ConstantTimeCompare([]byte(session.ExchangeTicket), []byte(ticket)) != 1 {
+	if !isValidQRToken(session.PollSecret) || subtle.ConstantTimeCompare([]byte(session.PollSecret), []byte(pollSecret)) != 1 ||
+		subtle.ConstantTimeCompare([]byte(session.ExchangeTicket), []byte(ticket)) != 1 {
 		writeErrorResponse(c, http.StatusUnauthorized, gin.H{"code": 401, "message": "扫码登录票据无效"})
 		return
 	}
+	clearQRPollCookie(c)
 
 	repo := gormdb.NewUserRepository().WithContext(c.Request.Context())
 	user, err := repo.GetUserByID(session.ScannedByUserID)

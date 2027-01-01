@@ -66,6 +66,19 @@ func ParseGeetestProof(token string) (GeetestProof, error) {
 	return p, nil
 }
 
+// IsGeetestProofFresh reports whether proof.GenTime falls within maxSkew of now.
+func IsGeetestProofFresh(proof GeetestProof, now time.Time, maxSkew time.Duration) bool {
+	stamp, err := strconv.ParseInt(proof.GenTime, 10, 64)
+	if err != nil || stamp <= 0 || maxSkew <= 0 {
+		return false
+	}
+	diff := now.Unix() - stamp
+	if diff < 0 {
+		diff = -diff
+	}
+	return diff <= int64(maxSkew/time.Second)
+}
+
 // GeetestVerifier verifies GeeTest v4 proofs against the documented HMAC-SHA256 HTTPS endpoint.
 type GeetestVerifier struct {
 	endpoint string

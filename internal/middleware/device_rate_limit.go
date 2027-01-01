@@ -130,6 +130,24 @@ func newDeviceRateLimiter() *DeviceRateLimiter {
 				Window:      time.Minute,
 				Description: "同一 IP 每分钟 30 次二维码登录会话创建",
 			},
+			"qr-status-ip-minute": {
+				Key:         "ip",
+				Limit:       120,
+				Window:      time.Minute,
+				Description: "同一 IP 每分钟 120 次二维码登录状态查询",
+			},
+			"qr-exchange-ip-minute": {
+				Key:         "ip",
+				Limit:       20,
+				Window:      time.Minute,
+				Description: "同一 IP 每分钟 20 次二维码登录票据交换",
+			},
+			"qr-action-user-minute": {
+				Key:         "user",
+				Limit:       20,
+				Window:      time.Minute,
+				Description: "同一用户每分钟 20 次二维码扫码/确认/拒绝操作",
+			},
 			"captcha-verify-ip-burst": {
 				Key:         "ip",
 				Limit:       10,
@@ -506,6 +524,28 @@ func QRLoginCreateRateLimit() gin.HandlerFunc {
 		return map[string]string{
 			"ip": c.ClientIP(),
 		}
+	})
+}
+
+// QRLoginStatusRateLimit 二维码登录状态轮询限速中间件（IP 级）
+func QRLoginStatusRateLimit() gin.HandlerFunc {
+	return DeviceRateLimit([]string{"qr-status-ip-minute"}, func(c *gin.Context) map[string]string {
+		return map[string]string{"ip": c.ClientIP()}
+	})
+}
+
+// QRLoginExchangeRateLimit 二维码登录票据交换限速中间件（IP 级）
+func QRLoginExchangeRateLimit() gin.HandlerFunc {
+	return DeviceRateLimit([]string{"qr-exchange-ip-minute"}, func(c *gin.Context) map[string]string {
+		return map[string]string{"ip": c.ClientIP()}
+	})
+}
+
+// QRLoginActionRateLimit 二维码扫码/确认/拒绝操作限速中间件（用户级）
+func QRLoginActionRateLimit() gin.HandlerFunc {
+	return DeviceRateLimit([]string{"qr-action-user-minute"}, func(c *gin.Context) map[string]string {
+		userID, _ := c.Get("user_id")
+		return map[string]string{"user": toString(userID)}
 	})
 }
 

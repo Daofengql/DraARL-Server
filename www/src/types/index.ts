@@ -75,6 +75,7 @@ export interface Device {
   last_heartbeat?: string // 前端兼容字段
   disable_send?: boolean  // 禁用发送
   disable_recv?: boolean  // 禁用接收
+  disable_self_switch?: boolean // 禁止设备主动切换群组
   note?: string           // 备注
   password?: string       // 设备密码
   group_name?: string     // 所属群组名称（前端扩展）

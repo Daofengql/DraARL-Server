@@ -108,6 +108,24 @@ func AdminUpdateDeviceConfig(c *gin.Context) {
 	if req.BLEKey != nil {
 		configs[udphub.ConfigKeyBLEKey] = *req.BLEKey
 	}
+	if req.PttToggleMode != nil {
+		configs[udphub.ConfigKeyPttToggleMode] = *req.PttToggleMode
+	}
+	if req.VolDownAsPtt != nil {
+		configs[udphub.ConfigKeyVolDownAsPtt] = *req.VolDownAsPtt
+	}
+	if req.Speakerphone != nil {
+		configs[udphub.ConfigKeySpeakerphone] = *req.Speakerphone
+	}
+	if req.RogerBeep != nil {
+		configs[udphub.ConfigKeyRogerBeep] = *req.RogerBeep
+	}
+	if req.TtsEnabled != nil {
+		configs[udphub.ConfigKeyTtsEnabled] = *req.TtsEnabled
+	}
+	if req.TotSeconds != nil {
+		configs[udphub.ConfigKeyTotSeconds] = *req.TotSeconds
+	}
 
 	if len(configs) == 0 {
 		writeErrorResponse(c, http.StatusBadRequest, gin.H{

@@ -107,6 +107,17 @@
         ],
         "type": "object"
       },
+      "ConfirmBindRequest": {
+        "properties": {
+          "mac": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "mac"
+        ],
+        "type": "object"
+      },
       "CreateFolderRequest": {
         "properties": {
           "name": {
@@ -513,6 +524,25 @@
         },
         "type": "object"
       },
+      "PreCheckRequest": {
+        "properties": {
+          "device_password": {
+            "type": "string"
+          },
+          "mac": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "mac",
+          "username",
+          "device_password"
+        ],
+        "type": "object"
+      },
       "RadioPresetRequest": {
         "properties": {
           "antenna": {
@@ -604,6 +634,17 @@
         },
         "required": [
           "orders"
+        ],
+        "type": "object"
+      },
+      "RequestCodeRequest": {
+        "properties": {
+          "mac": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "mac"
         ],
         "type": "object"
       },
@@ -837,6 +878,26 @@
               }
             ]
           },
+          "ptt_toggle_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "roger_beep": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "rx_ctcss": {
             "anyOf": [
               {
@@ -877,6 +938,16 @@
               }
             ]
           },
+          "speakerphone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "sql_active_high": {
             "anyOf": [
               {
@@ -888,6 +959,26 @@
             ]
           },
           "sql_level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tot_seconds": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tts_enabled": {
             "anyOf": [
               {
                 "type": "string"
@@ -946,6 +1037,16 @@
                 "type": "null"
               }
             ]
+          },
+          "vol_down_as_ptt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object"
@@ -964,6 +1065,16 @@
       "UpdateDeviceRequest": {
         "properties": {
           "disable_recv": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "disable_self_switch": {
             "anyOf": [
               {
                 "type": "boolean"
@@ -1602,6 +1713,43 @@
         ],
         "type": "object"
       },
+      "deviceAccessPointTokenRequest": {
+        "properties": {
+          "device_password": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "username",
+          "device_password"
+        ],
+        "type": "object"
+      },
+      "deviceSelfTokenRequest": {
+        "properties": {
+          "device_password": {
+            "type": "string"
+          },
+          "mac": {
+            "type": "string"
+          },
+          "ssid": {
+            "type": "integer"
+          },
+          "username": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "username",
+          "device_password",
+          "ssid"
+        ],
+        "type": "object"
+      },
       "importPeerInviteRequest": {
         "properties": {
           "invite_token": {
@@ -1810,6 +1958,50 @@
           "file_type",
           "file_name",
           "size"
+        ],
+        "type": "object"
+      },
+      "qrExchangeRequest": {
+        "properties": {
+          "exchange_ticket": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "exchange_ticket"
+        ],
+        "type": "object"
+      },
+      "qrTokenRequest": {
+        "properties": {
+          "token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "type": "object"
+      },
+      "switchDeviceSelfGroupRequest": {
+        "properties": {
+          "group_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "group_id"
         ],
         "type": "object"
       }
@@ -3088,6 +3280,227 @@
         },
         "summary": "handler.Logout",
         "x-handler": "handler.Logout"
+      }
+    },
+    "/api/auth/qr/confirm": {
+      "post": {
+        "description": "ConfirmQRLogin approves a scanned QR login session and issues a one-time ticket.\nPOST /api/auth/qr/confirm",
+        "operationId": "post_api_auth_qr_confirm",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/qrTokenRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Successful response; see handler-specific usage documentation"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Invalid input, authentication, permission or missing resource"
+          },
+          "5XX": {
+            "description": "Dependency failure or internal error"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "handler.ConfirmQRLogin",
+        "x-handler": "handler.ConfirmQRLogin"
+      }
+    },
+    "/api/auth/qr/create": {
+      "post": {
+        "description": "CreateQRLogin creates a short-lived QR login session for Web login.\nPOST /api/auth/qr/create",
+        "operationId": "post_api_auth_qr_create",
+        "responses": {
+          "2XX": {
+            "description": "Successful response; see handler-specific usage documentation"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Invalid input, authentication, permission or missing resource"
+          },
+          "5XX": {
+            "description": "Dependency failure or internal error"
+          }
+        },
+        "summary": "handler.CreateQRLogin",
+        "x-handler": "handler.CreateQRLogin"
+      }
+    },
+    "/api/auth/qr/exchange": {
+      "post": {
+        "description": "ExchangeQRLogin consumes a confirmed QR login session exactly once and\nissues standard access + HttpOnly refresh tokens identical to Login().\nPOST /api/auth/qr/exchange",
+        "operationId": "post_api_auth_qr_exchange",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/qrExchangeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Successful response; see handler-specific usage documentation"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Invalid input, authentication, permission or missing resource"
+          },
+          "5XX": {
+            "description": "Dependency failure or internal error"
+          }
+        },
+        "summary": "handler.ExchangeQRLogin",
+        "x-handler": "handler.ExchangeQRLogin"
+      }
+    },
+    "/api/auth/qr/reject": {
+      "post": {
+        "description": "RejectQRLogin cancels a pending/scanned QR login session from mobile.\nPOST /api/auth/qr/reject",
+        "operationId": "post_api_auth_qr_reject",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/qrTokenRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Successful response; see handler-specific usage documentation"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Invalid input, authentication, permission or missing resource"
+          },
+          "5XX": {
+            "description": "Dependency failure or internal error"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "handler.RejectQRLogin",
+        "x-handler": "handler.RejectQRLogin"
+      }
+    },
+    "/api/auth/qr/scan": {
+      "post": {
+        "description": "ScanQRLogin marks a pending QR login session as scanned by the mobile user.\nPOST /api/auth/qr/scan",
+        "operationId": "post_api_auth_qr_scan",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/qrTokenRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Successful response; see handler-specific usage documentation"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Invalid input, authentication, permission or missing resource"
+          },
+          "5XX": {
+            "description": "Dependency failure or internal error"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "handler.ScanQRLogin",
+        "x-handler": "handler.ScanQRLogin"
+      }
+    },
+    "/api/auth/qr/status": {
+      "post": {
+        "description": "GetQRLoginStatus polls the status of a QR login session.\nPOST /api/auth/qr/status",
+        "operationId": "post_api_auth_qr_status",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/qrTokenRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Successful response; see handler-specific usage documentation"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Invalid input, authentication, permission or missing resource"
+          },
+          "5XX": {
+            "description": "Dependency failure or internal error"
+          }
+        },
+        "summary": "handler.GetQRLoginStatus",
+        "x-handler": "handler.GetQRLoginStatus"
       }
     },
     "/api/auth/refresh": {
@@ -5455,6 +5868,16 @@
     "/api/device/access-points/token": {
       "post": {
         "operationId": "post_api_device_access_points_token",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/deviceAccessPointTokenRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "2XX": {
             "description": "Successful response; see handler-specific usage documentation"
@@ -5563,6 +5986,16 @@
       "post": {
         "description": "ConfirmBind 设备确认绑定状态\nPOST /api/device/confirm-bind",
         "operationId": "post_api_device_confirm_bind",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmBindRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "2XX": {
             "description": "Successful response; see handler-specific usage documentation"
@@ -5630,6 +6063,16 @@
       "post": {
         "description": "PreCheck 设备上电后检查存储的账号密码是否有效\nPOST /api/device/pre-check",
         "operationId": "post_api_device_pre_check",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreCheckRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "2XX": {
             "description": "Successful response; see handler-specific usage documentation"
@@ -5728,6 +6171,16 @@
       "post": {
         "description": "RequestCode 请求生成动态码\nPOST /api/device/request-code",
         "operationId": "post_api_device_request_code",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequestCodeRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "2XX": {
             "description": "Successful response; see handler-specific usage documentation"
@@ -5748,6 +6201,232 @@
         },
         "summary": "handler.RequestCode",
         "x-handler": "handler.RequestCode"
+      }
+    },
+    "/api/device/self/group": {
+      "put": {
+        "description": "SwitchDeviceSelfGroup switches ONLY this token's bound device to a group the\nowner is already authorized to enter (unjoined private groups and devices\nwith disable_self_switch=true are rejected with 403).\nPUT /api/device/self/group",
+        "operationId": "put_api_device_self_group",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/switchDeviceSelfGroupRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Successful response; see handler-specific usage documentation"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Invalid input, authentication, permission or missing resource"
+          },
+          "5XX": {
+            "description": "Dependency failure or internal error"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "handler.SwitchDeviceSelfGroup",
+        "x-auth-scope": "device-control",
+        "x-handler": "handler.SwitchDeviceSelfGroup"
+      }
+    },
+    "/api/device/self/group/members": {
+      "get": {
+        "description": "ListDeviceSelfGroupMembers returns online stations currently in this device's group.\nSupports compact=1 and limit/offset pagination for low-RAM MCU clients.\nGET /api/device/self/group/members",
+        "operationId": "get_api_device_self_group_members",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "compact",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Successful response; see handler-specific usage documentation"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Invalid input, authentication, permission or missing resource"
+          },
+          "5XX": {
+            "description": "Dependency failure or internal error"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "handler.ListDeviceSelfGroupMembers",
+        "x-auth-scope": "device-control",
+        "x-handler": "handler.ListDeviceSelfGroupMembers"
+      }
+    },
+    "/api/device/self/groups": {
+      "get": {
+        "description": "ListDeviceSelfGroups returns only enabled non-virtual public groups plus\nprivate groups the owner already owns or has joined. Supports compact=1 and\nlimit/offset pagination for low-RAM MCU clients.\nGET /api/device/self/groups",
+        "operationId": "get_api_device_self_groups",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "compact",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "2XX": {
+            "description": "Successful response; see handler-specific usage documentation"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Invalid input, authentication, permission or missing resource"
+          },
+          "5XX": {
+            "description": "Dependency failure or internal error"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "handler.ListDeviceSelfGroups",
+        "x-auth-scope": "device-control",
+        "x-handler": "handler.ListDeviceSelfGroups"
+      }
+    },
+    "/api/device/self/status": {
+      "get": {
+        "description": "GetDeviceSelfStatus returns this device's current routing \u0026 permission flags.\nGET /api/device/self/status",
+        "operationId": "get_api_device_self_status",
+        "responses": {
+          "2XX": {
+            "description": "Successful response; see handler-specific usage documentation"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Invalid input, authentication, permission or missing resource"
+          },
+          "5XX": {
+            "description": "Dependency failure or internal error"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "handler.GetDeviceSelfStatus",
+        "x-auth-scope": "device-control",
+        "x-handler": "handler.GetDeviceSelfStatus"
+      }
+    },
+    "/api/device/self/token": {
+      "post": {
+        "description": "IssueDeviceSelfToken issues a short-lived device-scoped bearer token so a\nhandheld PoC radio (e.g. D11 / NetRadio) can view its joined groups and\nswitch its OWN group without storing a full user JWT.\nPOST /api/device/self/token",
+        "operationId": "post_api_device_self_token",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/deviceSelfTokenRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "2XX": {
+            "description": "Successful response; see handler-specific usage documentation"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/APIError"
+                }
+              }
+            },
+            "description": "Invalid input, authentication, permission or missing resource"
+          },
+          "5XX": {
+            "description": "Dependency failure or internal error"
+          }
+        },
+        "summary": "handler.IssueDeviceSelfToken",
+        "x-handler": "handler.IssueDeviceSelfToken"
       }
     },
     "/api/device/submit-config": {

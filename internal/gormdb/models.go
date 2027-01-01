@@ -82,25 +82,26 @@ func (u *User) GetRoles() []string {
 
 // Device 设备模型
 type Device struct {
-	ID           int       `gorm:"primaryKey;autoIncrement;column:id" json:"id"`
-	Name         string    `gorm:"type:varchar(255);column:name" json:"name"`
-	DMRID        int64     `gorm:"type:bigint;index;column:dmrid" json:"dmrid"`
-	SSID         uint8     `gorm:"type:tinyint unsigned;uniqueIndex:idx_owner_ssid,priority:2;column:ssid" json:"ssid"`
-	OwnerID      int       `gorm:"uniqueIndex:idx_owner_ssid,priority:1;column:owner_id" json:"owner_id"` // 外键关联 users.id
-	QTH          string    `gorm:"type:varchar(255);column:qth" json:"qth"`                               // 位置信息 (原 gird 字段)
-	LastOnlineIP string    `gorm:"type:varchar(64);column:last_online_ip" json:"last_online_ip"`          // 设备最近一次上线时的客户端 IP
-	DevModel     int       `gorm:"type:int;column:dev_model" json:"dev_model"`
-	GroupID      *int      `gorm:"type:int;index;index:idx_group_online,priority:1;column:group_id" json:"group_id"` // nil 表示未分组，满足设备群组外键约束
-	Status       int8      `gorm:"type:tinyint;default:1;column:status" json:"status"`
-	IsCerted     bool      `gorm:"type:tinyint(1);default:0;column:is_certed" json:"is_certed"`
-	Priority     int       `gorm:"type:int;default:100;column:priority" json:"priority"`
-	DisableSend  bool      `gorm:"type:tinyint(1);default:0;column:disable_send" json:"disable_send"`                             // 设备级禁发
-	DisableRecv  bool      `gorm:"type:tinyint(1);default:0;column:disable_recv" json:"disable_recv"`                             // 设备级禁收
-	ISOnline     bool      `gorm:"type:tinyint(1);default:0;index:idx_group_online,priority:2;column:is_online" json:"is_online"` // 性能优化：复合索引
-	OnlineTime   time.Time `gorm:"type:datetime;column:online_time" json:"online_time"`
-	Note         string    `gorm:"type:text;column:note" json:"note"`
-	CreateTime   time.Time `gorm:"autoCreateTime;column:create_time" json:"create_time"`
-	UpdateTime   time.Time `gorm:"autoUpdateTime;column:update_time" json:"update_time"`
+	ID                int       `gorm:"primaryKey;autoIncrement;column:id" json:"id"`
+	Name              string    `gorm:"type:varchar(255);column:name" json:"name"`
+	DMRID             int64     `gorm:"type:bigint;index;column:dmrid" json:"dmrid"`
+	SSID              uint8     `gorm:"type:tinyint unsigned;uniqueIndex:idx_owner_ssid,priority:2;column:ssid" json:"ssid"`
+	OwnerID           int       `gorm:"uniqueIndex:idx_owner_ssid,priority:1;column:owner_id" json:"owner_id"` // 外键关联 users.id
+	QTH               string    `gorm:"type:varchar(255);column:qth" json:"qth"`                               // 位置信息 (原 gird 字段)
+	LastOnlineIP      string    `gorm:"type:varchar(64);column:last_online_ip" json:"last_online_ip"`          // 设备最近一次上线时的客户端 IP
+	DevModel          int       `gorm:"type:int;column:dev_model" json:"dev_model"`
+	GroupID           *int      `gorm:"type:int;index;index:idx_group_online,priority:1;column:group_id" json:"group_id"` // nil 表示未分组，满足设备群组外键约束
+	Status            int8      `gorm:"type:tinyint;default:1;column:status" json:"status"`
+	IsCerted          bool      `gorm:"type:tinyint(1);default:0;column:is_certed" json:"is_certed"`
+	Priority          int       `gorm:"type:int;default:100;column:priority" json:"priority"`
+	DisableSend       bool      `gorm:"type:tinyint(1);default:0;column:disable_send" json:"disable_send"`                             // 设备级禁发
+	DisableRecv       bool      `gorm:"type:tinyint(1);default:0;column:disable_recv" json:"disable_recv"`                             // 设备级禁收
+	DisableSelfSwitch bool      `gorm:"type:tinyint(1);default:0;column:disable_self_switch" json:"disable_self_switch"`               // 禁止设备主动切换群组
+	ISOnline          bool      `gorm:"type:tinyint(1);default:0;index:idx_group_online,priority:2;column:is_online" json:"is_online"` // 性能优化：复合索引
+	OnlineTime        time.Time `gorm:"type:datetime;column:online_time" json:"online_time"`
+	Note              string    `gorm:"type:text;column:note" json:"note"`
+	CreateTime        time.Time `gorm:"autoCreateTime;column:create_time" json:"create_time"`
+	UpdateTime        time.Time `gorm:"autoUpdateTime;column:update_time" json:"update_time"`
 
 	// 关联定义：配置与 User 表的外键约束。
 	// 当引用的 User 被删除时，数据库引擎会自动连带删除该 OwnerID 下的所有 Device 记录。

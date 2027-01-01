@@ -523,6 +523,7 @@ export function DevicesPage() {
         deviceName={paramDevice?.name || ''}
         deviceModel={paramDevice?.model ?? paramDevice?.dev_model ?? 1}
         isOnline={paramDevice?.is_online || false}
+        disableSelfSwitch={paramDevice?.disable_self_switch ?? false}
         onClose={() => setParamDialogOpen(false)}
         onDeviceUpdated={loadDevices}
       />

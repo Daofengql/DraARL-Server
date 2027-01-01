@@ -92,6 +92,7 @@ const (
 	DraARLDevModelBoxV1EX      byte = 2   // BoxV1-EX（RF 系统外置）
 	DraARLDevModelBox32ANA     byte = 3   // Box32-ANA（内置 RF 模拟版）
 	DraARLDevModelBox32ANAE    byte = 4   // Box32-ANA-E（外置电台模拟版）
+	DraARLDevModelNetRadio     byte = 5   // 公网对讲机（NetRadio，普通设备协议）
 	DraARLDevModelWeChatMini   byte = 100 // 微信小程序
 	DraARLDevModelAndroid      byte = 101 // Android 客户端
 	DraARLDevModelIOS          byte = 102 // iOS 客户端
@@ -669,7 +670,7 @@ func IsValidClientReportedDevModel(devModel byte) bool {
 
 // IsSelectableHardwareDevModel 判断是否为当前前台允许新选的硬件型号
 func IsSelectableHardwareDevModel(devModel byte) bool {
-	return devModel >= DraARLDevModelBoxV1RF && devModel <= DraARLDevModelBox32ANAE
+	return devModel >= DraARLDevModelBoxV1RF && devModel <= DraARLDevModelNetRadio
 }
 
 // FirmwareSupportedDevModels 支持固件升级的设备型号白名单
@@ -703,6 +704,8 @@ func GetDevModelName(devModel byte) string {
 		return "Box32-ANA"
 	case DraARLDevModelBox32ANAE:
 		return "Box32-ANA-E"
+	case DraARLDevModelNetRadio:
+		return "NetRadio"
 	case DraARLDevModelWeChatMini:
 		return "WeChat Mini"
 	case DraARLDevModelAndroid:

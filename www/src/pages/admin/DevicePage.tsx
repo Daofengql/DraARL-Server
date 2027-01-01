@@ -464,6 +464,7 @@ export function AdminDevicePage() {
           deviceName={paramDevice.name}
           deviceModel={paramDevice.model ?? paramDevice.dev_model ?? 1}
           isOnline={paramDevice.is_online}
+          disableSelfSwitch={paramDevice.disable_self_switch ?? false}
           onClose={() => {
             setParamDialogOpen(false)
             setParamDevice(null)

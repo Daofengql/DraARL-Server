@@ -99,6 +99,12 @@ type UpdateDeviceConfigRequest struct {
 	OLEDSleepS     *string `json:"oled_sleep_s"`    // OLED 自动息屏秒数 (0-600, 步进 15)
 	BLEEnabled     *string `json:"ble_enabled"`     // BLE PTT 开关 (0=关, 1=开)
 	BLEKey         *string `json:"ble_key"`         // BLE PTT HID 键码
+	PttToggleMode  *string `json:"ptt_toggle_mode"` // 公网机 PTT 模式 (0=按住, 1=点按切换)
+	VolDownAsPtt   *string `json:"vol_down_as_ptt"` // 公网机音量下键作 PTT (0=关, 1=开)
+	Speakerphone   *string `json:"speakerphone"`    // 公网机外放扬声器 (0=听筒, 1=外放)
+	RogerBeep      *string `json:"roger_beep"`      // 公网机提示音 (0=关, 1=开)
+	TtsEnabled     *string `json:"tts_enabled"`     // 公网机 TTS 播报 (0=关, 1=开)
+	TotSeconds     *string `json:"tot_seconds"`     // 公网机发射限时 (15-180 秒)
 }
 
 // UpdateDeviceConfig 更新设备配置
@@ -212,6 +218,24 @@ func UpdateDeviceConfig(c *gin.Context) {
 	}
 	if req.BLEKey != nil {
 		configs[udphub.ConfigKeyBLEKey] = *req.BLEKey
+	}
+	if req.PttToggleMode != nil {
+		configs[udphub.ConfigKeyPttToggleMode] = *req.PttToggleMode
+	}
+	if req.VolDownAsPtt != nil {
+		configs[udphub.ConfigKeyVolDownAsPtt] = *req.VolDownAsPtt
+	}
+	if req.Speakerphone != nil {
+		configs[udphub.ConfigKeySpeakerphone] = *req.Speakerphone
+	}
+	if req.RogerBeep != nil {
+		configs[udphub.ConfigKeyRogerBeep] = *req.RogerBeep
+	}
+	if req.TtsEnabled != nil {
+		configs[udphub.ConfigKeyTtsEnabled] = *req.TtsEnabled
+	}
+	if req.TotSeconds != nil {
+		configs[udphub.ConfigKeyTotSeconds] = *req.TotSeconds
 	}
 
 	if len(configs) == 0 {
@@ -429,9 +453,15 @@ func validateDeviceConfigValues(configs map[string]string) error {
 			if _, ok := parseUintInRange(value, 0, 3); !ok {
 				return fmt.Errorf("%s 必须是 0-3 之间的整数", key)
 			}
-		case udphub.ConfigKeySQLActiveHigh, udphub.ConfigKeyPTTActiveHigh, udphub.ConfigKeyBLEEnabled:
+		case udphub.ConfigKeySQLActiveHigh, udphub.ConfigKeyPTTActiveHigh, udphub.ConfigKeyBLEEnabled,
+			udphub.ConfigKeyPttToggleMode, udphub.ConfigKeyVolDownAsPtt, udphub.ConfigKeySpeakerphone,
+			udphub.ConfigKeyRogerBeep, udphub.ConfigKeyTtsEnabled:
 			if _, ok := parseUintInRange(value, 0, 1); !ok {
 				return fmt.Errorf("%s 必须是 0 或 1", key)
+			}
+		case udphub.ConfigKeyTotSeconds:
+			if _, ok := parseUintInRange(value, udphub.TotMinSeconds, udphub.TotMaxSeconds); !ok {
+				return fmt.Errorf("%s 必须是 %d-%d 之间的整数(秒)", key, udphub.TotMinSeconds, udphub.TotMaxSeconds)
 			}
 		case udphub.ConfigKeyOLEDBrightness:
 			v, ok := parseUintInRange(value, udphub.OLEDBrightnessMin, udphub.OLEDBrightnessMax)

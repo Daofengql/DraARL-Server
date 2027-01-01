@@ -282,3 +282,14 @@
 - 响应使用 `Cache-Control: no-store`。
 
 返回：同 `login`，含目标用户的 `token/refresh_token/user`。
+
+## 10. Web 扫码登录（QR Login）
+
+供 Web 登录页展示二维码，由已登录的手机 App 扫描确认完成登录。所有状态均存储在 Redis（非 release 构建可在 Redis 不可用时降级到内存），一次性消费采用原子 Lua 脚本兼容 Redis ≥ 2.6；为遵循全局 `token_query_not_allowed` 安全规则，状态轮询使用 `POST` JSON 请求体传递 `token`。
+
+- `POST /api/auth/qr/create`（Public，限流）：创建 120s 有效的二维码会话，返回 `{ qr_token, qr_content: "draarl://qr-login?token=<64hex>", expires_in }`。
+- `POST /api/auth/qr/status`（Public）：请求体 `{ "token": "<64hex>" }`，返回 `{ status: "pending"|"scanned"|"confirmed"|"rejected"|"expired", expires_in, scanned_callsign?, exchange_ticket? }`。
+- `POST /api/auth/qr/scan`（JWT）：手机扫码后调用，请求体 `{ "token": "<64hex>" }`，返回目标 Web 端 `{ status, client_ip, ip_location, user_agent, expires_in }` 供用户核对。
+- `POST /api/auth/qr/confirm`（JWT）：手机确认授权，生成 30s 有效的一次性 `exchange_ticket`。
+- `POST /api/auth/qr/reject`（JWT）：手机取消本次登录，将状态置为 `rejected`。
+- `POST /api/auth/qr/exchange`（Public）：Web 端使用 `{ "token", "exchange_ticket" }` 一次性换取与普通登录一致的 `token/refresh_token/user`（重放返回 `401`）。

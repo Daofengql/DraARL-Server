@@ -16,7 +16,13 @@ func TestCurrentHardwareDeviceModels(t *testing.T) {
 	if DraARLDevModelESP32Radio != 1 || DraARLDevModelESP32NoRadio != 2 {
 		t.Fatal("BoxV1 compatibility aliases changed wire IDs")
 	}
-	if IsSelectableHardwareDevModel(5) || IsFirmwareSupportedDevModel(5) {
-		t.Fatal("model 5 must remain reserved")
+	if IsSelectableHardwareDevModel(5) != true || GetDevModelName(5) != "NetRadio" {
+		t.Fatal("model 5 must be NetRadio and selectable")
+	}
+	if IsFirmwareSupportedDevModel(5) {
+		t.Fatal("model 5 must not be in ESP32 firmware OTA list")
+	}
+	if IsSelectableHardwareDevModel(6) || IsFirmwareSupportedDevModel(6) {
+		t.Fatal("model 6 must remain reserved")
 	}
 }

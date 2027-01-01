@@ -2,6 +2,7 @@ import { createElement, type ReactNode } from 'react'
 import Devices from '@mui/icons-material/Devices'
 import ChatBubble from '@mui/icons-material/ChatBubble'
 import Android from '@mui/icons-material/Android'
+import PhoneAndroid from '@mui/icons-material/PhoneAndroid'
 import PhoneIphone from '@mui/icons-material/PhoneIphone'
 import DesktopWindows from '@mui/icons-material/DesktopWindows'
 import LaptopMac from '@mui/icons-material/LaptopMac'
@@ -23,6 +24,7 @@ const DEVICE_MODEL_DEFINITIONS: DeviceModelOption[] = [
   { value: 2, label: 'BoxV1-EX', icon: Devices, selectable: true },
   { value: 3, label: 'Box32-ANA', icon: SettingsInputAntenna, selectable: true },
   { value: 4, label: 'Box32-ANA-E', icon: Devices, selectable: true },
+  { value: 5, label: '公网对讲机', icon: PhoneAndroid, selectable: true },
   { value: 100, label: '微信小程序', icon: ChatBubble, selectable: true },
   { value: 101, label: 'Android 客户端', icon: Android, selectable: true },
   { value: 102, label: 'iOS 客户端', icon: PhoneIphone, selectable: true },
@@ -99,6 +101,10 @@ export function supportsBoardIOPolarityConfig(devModel: number): boolean {
 
 export function supportsBox32DeviceConfig(devModel: number): boolean {
   return devModel === 3 || devModel === 4
+}
+
+export function supportsNetRadioDeviceConfig(devModel: number): boolean {
+  return devModel === 5
 }
 
 export function supportsSystemConfig(devModel: number): boolean {

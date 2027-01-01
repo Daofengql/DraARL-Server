@@ -27,6 +27,12 @@ const (
 	ConfigKeyOLEDSleepS     = "oled_sleep_s"
 	ConfigKeyBLEEnabled     = "ble_enabled"
 	ConfigKeyBLEKey         = "ble_key"
+	ConfigKeyPttToggleMode  = "ptt_toggle_mode"
+	ConfigKeyVolDownAsPtt   = "vol_down_as_ptt"
+	ConfigKeySpeakerphone   = "speakerphone"
+	ConfigKeyRogerBeep      = "roger_beep"
+	ConfigKeyTtsEnabled     = "tts_enabled"
+	ConfigKeyTotSeconds     = "tot_seconds"
 	ADCGainMinDB            = 0
 	ADCGainMaxDB            = 24
 	ADCGainStepDB           = 3
@@ -47,6 +53,14 @@ const (
 	OLEDSleepDefaultS       = 0
 	BLEEnabledDefault       = false
 	BLEKeyDefault           = 104 // F13 (0x68)
+	PttToggleModeDefault    = false
+	VolDownAsPttDefault     = false
+	SpeakerphoneDefault     = true
+	RogerBeepDefault        = true
+	TtsEnabledDefault       = true
+	TotMinSeconds           = 15
+	TotMaxSeconds           = 180
+	TotDefaultSeconds       = 60
 )
 
 // IsValidBLEKey reports whether key is an allowed USB HID keyboard usage ID for Box32 BLE PTT.
@@ -119,6 +133,24 @@ func NormalizeDeviceConfigs(configs map[string]string) map[string]string {
 	}
 	if value, ok := normalized[ConfigKeyBLEKey]; ok {
 		normalized[ConfigKeyBLEKey] = normalizeBLEKey(value)
+	}
+	if value, ok := normalized[ConfigKeyPttToggleMode]; ok {
+		normalized[ConfigKeyPttToggleMode] = normalizeActiveHigh(value, PttToggleModeDefault)
+	}
+	if value, ok := normalized[ConfigKeyVolDownAsPtt]; ok {
+		normalized[ConfigKeyVolDownAsPtt] = normalizeActiveHigh(value, VolDownAsPttDefault)
+	}
+	if value, ok := normalized[ConfigKeySpeakerphone]; ok {
+		normalized[ConfigKeySpeakerphone] = normalizeActiveHigh(value, SpeakerphoneDefault)
+	}
+	if value, ok := normalized[ConfigKeyRogerBeep]; ok {
+		normalized[ConfigKeyRogerBeep] = normalizeActiveHigh(value, RogerBeepDefault)
+	}
+	if value, ok := normalized[ConfigKeyTtsEnabled]; ok {
+		normalized[ConfigKeyTtsEnabled] = normalizeActiveHigh(value, TtsEnabledDefault)
+	}
+	if value, ok := normalized[ConfigKeyTotSeconds]; ok {
+		normalized[ConfigKeyTotSeconds] = normalizeTotSeconds(value)
 	}
 
 	return normalized
@@ -385,6 +417,20 @@ func normalizeBLEKey(raw string) string {
 		return strconv.Itoa(BLEKeyDefault)
 	}
 	return strconv.FormatUint(value, 10)
+}
+
+func normalizeTotSeconds(raw string) string {
+	value, err := strconv.Atoi(strings.TrimSpace(raw))
+	if err != nil {
+		value = TotDefaultSeconds
+	}
+	if value < TotMinSeconds {
+		value = TotMinSeconds
+	}
+	if value > TotMaxSeconds {
+		value = TotMaxSeconds
+	}
+	return strconv.Itoa(value)
 }
 
 func toneModeToByte(mode string) byte {

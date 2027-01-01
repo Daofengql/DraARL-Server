@@ -448,3 +448,42 @@ export const emailAuthService = {
     return res.data!
   },
 }
+
+// ========== 扫码登录相关接口 ==========
+
+export interface QRLoginCreateResponse {
+  qr_token: string
+  qr_content: string
+  expires_in: number
+}
+
+export type QRLoginStatus = 'pending' | 'scanned' | 'confirmed' | 'rejected' | 'expired'
+
+export interface QRLoginStatusResponse {
+  status: QRLoginStatus
+  expires_in: number
+  scanned_callsign?: string
+  exchange_ticket?: string
+}
+
+export const qrLoginService = {
+  async create(): Promise<QRLoginCreateResponse> {
+    const res = await apiClient.post<BackendResponse<QRLoginCreateResponse>>('/api/auth/qr/create')
+    return res.data!
+  },
+
+  async status(token: string): Promise<QRLoginStatusResponse> {
+    const res = await apiClient.post<BackendResponse<QRLoginStatusResponse>>('/api/auth/qr/status', {
+      token,
+    })
+    return res.data!
+  },
+
+  async exchange(token: string, exchangeTicket: string): Promise<LoginResponse> {
+    const res = await apiClient.post<BackendResponse<LoginResponse>>('/api/auth/qr/exchange', {
+      token,
+      exchange_ticket: exchangeTicket,
+    })
+    return res.data!
+  },
+}

@@ -1,5 +1,5 @@
 import { getErrorMessage } from '../../utils/errorMessage'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Box,
@@ -14,8 +14,10 @@ import {
   Snackbar,
   Tabs,
   Tab,
+  CircularProgress,
 } from '@mui/material'
-import { authService, ssoService, captchaService, emailAuthService } from '../../services'
+import { authService, ssoService, captchaService, emailAuthService, qrLoginService, type QRLoginStatus } from '../../services/auth'
+import { encodeQrCode, qrCodeToSvgPath } from '../../utils/qrCode'
 import { usePublicConfig } from '../../hooks/usePublicConfig'
 import { useSiteLogo } from '../../hooks/useSiteLogo'
 import { usePageTitle } from '../../hooks/usePageTitle'
@@ -26,7 +28,7 @@ export function LoginPage() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const { config } = usePublicConfig()
-  const [loginMode, setLoginMode] = useState(0) // 0: 密码登录, 1: 验证码登录
+  const [loginMode, setLoginMode] = useState(0) // 0: 密码登录, 1: 验证码登录, 2: 扫码登录
 
   // 密码登录状态
   const [username, setUsername] = useState('')
@@ -44,6 +46,22 @@ export function LoginPage() {
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const [ssoMessage, setSsoMessage] = useState<{ type: 'success' | 'error'; message: string } | null>(null)
+
+  // 扫码登录状态
+  const [qrToken, setQrToken] = useState('')
+  const [qrContent, setQrContent] = useState('')
+  const [qrStatus, setQrStatus] = useState<QRLoginStatus | 'loading' | 'error'>('loading')
+  const [qrScannedCallsign, setQrScannedCallsign] = useState('')
+  const [qrExpiresIn, setQrExpiresIn] = useState(0)
+  const qrExchangingRef = useRef(false)
+  const qrSvg = useMemo(() => {
+    if (!qrContent) return null
+    try {
+      return qrCodeToSvgPath(encodeQrCode(qrContent), 4)
+    } catch {
+      return null
+    }
+  }, [qrContent])
 
   // 同步页面标题
   usePageTitle()
@@ -114,11 +132,78 @@ export function LoginPage() {
     }
   }
 
+  const startQrLogin = useCallback(async () => {
+    qrExchangingRef.current = false
+    setQrStatus('loading')
+    setQrScannedCallsign('')
+    setQrToken('')
+    setQrContent('')
+    setQrExpiresIn(0)
+    setError('')
+    try {
+      const res = await qrLoginService.create()
+      setQrToken(res.qr_token)
+      setQrContent(res.qr_content)
+      setQrExpiresIn(res.expires_in)
+      setQrStatus('pending')
+    } catch (err: any) {
+      setQrStatus('error')
+      setError(getErrorMessage(err, '生成登录二维码失败'))
+    }
+  }, [])
+
+  useEffect(() => {
+    if (loginMode !== 2) return
+    void startQrLogin()
+  }, [loginMode, startQrLogin])
+
+  useEffect(() => {
+    if (loginMode !== 2 || !qrToken) return
+    if (qrStatus !== 'pending' && qrStatus !== 'scanned') return
+
+    let cancelled = false
+    const timer = window.setInterval(async () => {
+      if (cancelled || qrExchangingRef.current) return
+      try {
+        const res = await qrLoginService.status(qrToken)
+        if (cancelled) return
+        setQrExpiresIn(res.expires_in)
+        if (res.status === 'scanned') {
+          setQrStatus('scanned')
+          setQrScannedCallsign(res.scanned_callsign || '')
+        } else if (res.status === 'confirmed' && res.exchange_ticket) {
+          qrExchangingRef.current = true
+          setQrStatus('confirmed')
+          const auth = await qrLoginService.exchange(qrToken, res.exchange_ticket)
+          if (cancelled) return
+          authService.saveAuth(auth.token, auth.user)
+          setSsoMessage({ type: 'success', message: '扫码登录成功' })
+          setTimeout(() => navigate('/dashboard'), 300)
+        } else if (res.status === 'expired' || res.status === 'rejected') {
+          setQrStatus(res.status)
+        }
+      } catch (err: any) {
+        if (!cancelled && qrExchangingRef.current) {
+          qrExchangingRef.current = false
+          setQrStatus('error')
+          setError(getErrorMessage(err, '扫码登录换取凭证失败，请刷新重试'))
+        }
+      }
+    }, 2000)
+
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [loginMode, qrToken, qrStatus, navigate])
+
   const handleLoginModeChange = (_: React.SyntheticEvent, value: number) => {
     setLoginMode(value)
     setError('')
     setCaptchaCode('')
-    getCaptcha()
+    if (value !== 2) {
+      getCaptcha()
+    }
   }
 
   // 密码登录
@@ -296,6 +381,7 @@ export function LoginPage() {
           >
             <Tab label="密码登录" />
             <Tab label="验证码登录" />
+            <Tab label="扫码登录" />
           </Tabs>
 
           {/* 密码登录表单 */}
@@ -353,6 +439,85 @@ export function LoginPage() {
                 {loading ? '登录中...' : '登录'}
               </Button>
             </form>
+          )}
+
+          {/* 扫码登录面板 */}
+          {loginMode === 2 && (
+            <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', py: 2, gap: 2 }}>
+              <Box
+                sx={{
+                  width: 220,
+                  height: 220,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  border: '1px solid',
+                  borderColor: 'divider',
+                  borderRadius: 1,
+                  bgcolor: '#ffffff',
+                  position: 'relative',
+                  overflow: 'hidden',
+                }}
+              >
+                {qrStatus === 'loading' && <CircularProgress size={32} />}
+                {qrSvg && qrStatus !== 'loading' && (
+                  <Box
+                    component="svg"
+                    viewBox={`0 0 ${qrSvg.viewBoxSize} ${qrSvg.viewBoxSize}`}
+                    role="img"
+                    aria-label="扫码登录二维码"
+                    sx={{
+                      width: 204,
+                      height: 204,
+                      display: 'block',
+                      opacity: qrStatus === 'expired' || qrStatus === 'rejected' || qrStatus === 'error' ? 0.18 : 1,
+                    }}
+                  >
+                    <rect width={qrSvg.viewBoxSize} height={qrSvg.viewBoxSize} fill="#ffffff" />
+                    <path d={qrSvg.path} fill="#000000" />
+                  </Box>
+                )}
+                {(qrStatus === 'expired' || qrStatus === 'rejected' || qrStatus === 'error') && (
+                  <Box
+                    sx={{
+                      position: 'absolute',
+                      inset: 0,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 1,
+                      bgcolor: 'rgba(255,255,255,0.75)',
+                    }}
+                  >
+                    <Typography variant="body2" fontWeight={600} color="text.primary">
+                      {qrStatus === 'expired' ? '二维码已过期' : qrStatus === 'rejected' ? '已在手机端取消' : '加载失败'}
+                    </Typography>
+                    <Button variant="contained" size="small" onClick={() => void startQrLogin()}>
+                      刷新二维码
+                    </Button>
+                  </Box>
+                )}
+              </Box>
+              <Typography variant="body2" color="text.secondary" textAlign="center">
+                {qrStatus === 'pending' && `请使用 DraARL 手机 App「扫一扫」登录（剩余 ${qrExpiresIn}s）`}
+                {qrStatus === 'scanned' && (
+                  qrScannedCallsign
+                    ? `已由 ${qrScannedCallsign} 扫描，请在手机端确认登录`
+                    : '已扫描，请在手机端确认登录'
+                )}
+                {qrStatus === 'confirmed' && '正在验证登录凭证...'}
+                {qrStatus === 'expired' && '二维码已过期，请点击刷新重新生成'}
+                {qrStatus === 'rejected' && '已取消本次登录，请点击刷新重试'}
+                {qrStatus === 'loading' && '正在生成二维码...'}
+                {qrStatus === 'error' && '生成二维码失败，请点击刷新重试'}
+              </Typography>
+              {(qrStatus === 'pending' || qrStatus === 'scanned') && (
+                <Button variant="text" size="small" onClick={() => void startQrLogin()}>
+                  刷新二维码
+                </Button>
+              )}
+            </Box>
           )}
 
           {/* 验证码登录表单 */}
@@ -419,6 +584,85 @@ export function LoginPage() {
                 {loading ? '登录中...' : '登录'}
               </Button>
             </form>
+          )}
+
+          {/* 扫码登录面板 */}
+          {loginMode === 2 && (
+            <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', py: 2, gap: 2 }}>
+              <Box
+                sx={{
+                  width: 220,
+                  height: 220,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  border: '1px solid',
+                  borderColor: 'divider',
+                  borderRadius: 1,
+                  bgcolor: '#ffffff',
+                  position: 'relative',
+                  overflow: 'hidden',
+                }}
+              >
+                {qrStatus === 'loading' && <CircularProgress size={32} />}
+                {qrSvg && qrStatus !== 'loading' && (
+                  <Box
+                    component="svg"
+                    viewBox={`0 0 ${qrSvg.viewBoxSize} ${qrSvg.viewBoxSize}`}
+                    role="img"
+                    aria-label="扫码登录二维码"
+                    sx={{
+                      width: 204,
+                      height: 204,
+                      display: 'block',
+                      opacity: qrStatus === 'expired' || qrStatus === 'rejected' || qrStatus === 'error' ? 0.18 : 1,
+                    }}
+                  >
+                    <rect width={qrSvg.viewBoxSize} height={qrSvg.viewBoxSize} fill="#ffffff" />
+                    <path d={qrSvg.path} fill="#000000" />
+                  </Box>
+                )}
+                {(qrStatus === 'expired' || qrStatus === 'rejected' || qrStatus === 'error') && (
+                  <Box
+                    sx={{
+                      position: 'absolute',
+                      inset: 0,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 1,
+                      bgcolor: 'rgba(255,255,255,0.75)',
+                    }}
+                  >
+                    <Typography variant="body2" fontWeight={600} color="text.primary">
+                      {qrStatus === 'expired' ? '二维码已过期' : qrStatus === 'rejected' ? '已在手机端取消' : '加载失败'}
+                    </Typography>
+                    <Button variant="contained" size="small" onClick={() => void startQrLogin()}>
+                      刷新二维码
+                    </Button>
+                  </Box>
+                )}
+              </Box>
+              <Typography variant="body2" color="text.secondary" textAlign="center">
+                {qrStatus === 'pending' && `请使用 DraARL 手机 App「扫一扫」登录（剩余 ${qrExpiresIn}s）`}
+                {qrStatus === 'scanned' && (
+                  qrScannedCallsign
+                    ? `已由 ${qrScannedCallsign} 扫描，请在手机端确认登录`
+                    : '已扫描，请在手机端确认登录'
+                )}
+                {qrStatus === 'confirmed' && '正在验证登录凭证...'}
+                {qrStatus === 'expired' && '二维码已过期，请点击刷新重新生成'}
+                {qrStatus === 'rejected' && '已取消本次登录，请点击刷新重试'}
+                {qrStatus === 'loading' && '正在生成二维码...'}
+                {qrStatus === 'error' && '生成二维码失败，请点击刷新重试'}
+              </Typography>
+              {(qrStatus === 'pending' || qrStatus === 'scanned') && (
+                <Button variant="text" size="small" onClick={() => void startQrLogin()}>
+                  刷新二维码
+                </Button>
+              )}
+            </Box>
           )}
 
           <Box sx={{ textAlign: 'center', mt: 2, display: 'flex', justifyContent: 'center', gap: 2 }}>

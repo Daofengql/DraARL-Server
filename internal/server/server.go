@@ -63,6 +63,7 @@ func New(cfg *config.Configuration) *Server {
 
 	// 初始化站点配置（如果数据库为空则从YAML迁移）
 	initSiteConfigs(cfg)
+	handler.InitQRLoginStore(cfg)
 
 	// WebSocket Origin 白名单
 	ws.SetAllowedOrigins(allowedOrigins)
@@ -139,6 +140,9 @@ func (s *Server) setupRoutes() {
 			auth.POST("/send-code", handler.SendVerificationCode) // 发送邮箱验证码
 			auth.POST("/verify-email", handler.VerifyEmail)       // 验证邮箱（注册用）
 			auth.POST("/reset-password", handler.ResetPassword)   // 重置密码
+			auth.POST("/qr/create", middleware.CaptchaRateLimit(), handler.CreateQRLogin)
+			auth.POST("/qr/status", handler.GetQRLoginStatus)
+			auth.POST("/qr/exchange", handler.ExchangeQRLogin)
 		}
 
 		// 验证码路由（无需认证）
@@ -174,6 +178,16 @@ func (s *Server) setupRoutes() {
 			device.POST("/request-code", middleware.RequestCodeRateLimit(), handler.RequestCode)
 			device.POST("/confirm-bind", middleware.ConfirmBindRateLimit(), handler.ConfirmBind)
 			device.POST("/access-points/token", middleware.AccessDiscoveryTokenRateLimit(), handler.IssueDeviceAccessPointToken)
+			device.POST("/self/token", middleware.AccessDiscoveryTokenRateLimit(), handler.IssueDeviceSelfToken)
+		}
+
+		deviceSelf := device.Group("/self")
+		deviceSelf.Use(middleware.DeviceControlAuth())
+		{
+			deviceSelf.GET("/status", handler.GetDeviceSelfStatus)
+			deviceSelf.GET("/groups", handler.ListDeviceSelfGroups)
+			deviceSelf.PUT("/group", handler.SwitchDeviceSelfGroup)
+			deviceSelf.GET("/group/members", handler.ListDeviceSelfGroupMembers)
 		}
 
 		api.GET("/access-points", middleware.AccessDiscoveryListIPRateLimit(), middleware.AccessDiscoveryAuth(), middleware.AccessDiscoveryListUserRateLimit(), handler.ListAccessPoints)
@@ -193,6 +207,9 @@ func (s *Server) setupRoutes() {
 			protected.POST("/sso/bind", handler.SSOBind)
 			protected.DELETE("/sso/unbind", handler.SSOUnbind)
 			protected.POST("/auth/ws-token/sync", handler.SyncWSTokenCookie)
+			protected.POST("/auth/qr/scan", handler.ScanQRLogin)
+			protected.POST("/auth/qr/confirm", handler.ConfirmQRLogin)
+			protected.POST("/auth/qr/reject", handler.RejectQRLogin)
 
 			// 当前用户信息（所有认证用户可访问）
 			protected.GET("/me", handler.GetCurrentUser)

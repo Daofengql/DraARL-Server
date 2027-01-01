@@ -243,9 +243,9 @@ func TestAudioConfigsAreSupportedByESP32Profiles(t *testing.T) {
 		t.Fatalf("Box32-ANA-E received internal RF parameters")
 	}
 
-	reservedConfigs := filterConfigsForDevice(&models.Device{DevModel: 5}, configs)
+	reservedConfigs := filterConfigsForDevice(&models.Device{DevModel: 6}, configs)
 	if len(reservedConfigs) != 0 {
-		t.Fatalf("reserved model 5 must not expose config keys, got %#v", reservedConfigs)
+		t.Fatalf("reserved model 6 must not expose config keys, got %#v", reservedConfigs)
 	}
 }
 
@@ -281,5 +281,41 @@ func TestBox32DeviceConfigTLVRoundTrip(t *testing.T) {
 		if bad[key] != "" && bad[key] != "0" && bad[key] != "50" && bad[key] != "104" {
 			t.Fatalf("unexpected decoded value for invalid %s: %q", key, bad[key])
 		}
+	}
+}
+
+func TestNetRadioProfileAndTLVRoundTrip(t *testing.T) {
+	if got := DeviceConfigProfile(int(protocol.DraARLDevModelNetRadio)); got != deviceConfigProfileNetRadio {
+		t.Fatalf("profile=%q want=%q", got, deviceConfigProfileNetRadio)
+	}
+	input := map[string]string{
+		ConfigKeyDACVolume:     "70",
+		ConfigKeyPttToggleMode: "1",
+		ConfigKeyVolDownAsPtt:  "1",
+		ConfigKeySpeakerphone:  "0",
+		ConfigKeyRogerBeep:     "1",
+		ConfigKeyTtsEnabled:    "0",
+		ConfigKeyTotSeconds:    "90",
+	}
+	encoded, count := encodeTLV(input)
+	if count != 7 {
+		t.Fatalf("encoded count=%d, want 7", count)
+	}
+	decoded := decodeTLV(encoded)
+	for key, want := range input {
+		if decoded[key] != want {
+			t.Fatalf("round-trip mismatch for %s: got %q, want %q", key, decoded[key], want)
+		}
+	}
+
+	filtered := filterConfigsForDevice(&models.Device{DevModel: protocol.DraARLDevModelNetRadio}, map[string]string{
+		ConfigKeyDACVolume:      "75",
+		ConfigKeySpeakerphone:   "1",
+		ConfigKeyADCGainDB:      "18",
+		ConfigKeyOLEDBrightness: "80",
+		"rx_freq":               "439500000",
+	})
+	if len(filtered) != 2 || filtered[ConfigKeyDACVolume] != "75" || filtered[ConfigKeySpeakerphone] != "1" {
+		t.Fatalf("unexpected NetRadio filtered configs: %#v", filtered)
 	}
 }

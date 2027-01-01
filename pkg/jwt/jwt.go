@@ -20,6 +20,9 @@ const (
 	TokenUseDeviceDiscovery = "edge-discovery"
 	DeviceDiscoveryAudience = "draarl-edge-discovery"
 	DeviceDiscoveryTokenTTL = 5 * time.Minute
+	TokenUseDeviceControl   = "device-control"
+	DeviceControlAudience   = "draarl-device-control"
+	DeviceControlTokenTTL   = time.Hour
 )
 
 // jwtSecret 由 SetSecret 初始化（main.go 启动时调用）。
@@ -51,6 +54,8 @@ type Claims struct {
 	// UserID is the immutable application user identifier. New web sessions
 	// must use this value for authentication; Username is a display claim only.
 	UserID         int      `json:"user_id,omitempty"`
+	DeviceID       int      `json:"device_id,omitempty"`
+	SSID           int      `json:"ssid,omitempty"`
 	SessionVersion uint64   `json:"session_version"`
 	Roles          []string `json:"roles"`
 	TokenUse       string   `json:"token_use,omitempty"`
@@ -134,6 +139,55 @@ func GenerateDeviceDiscoveryToken(userID int, username string, sessionVersion ui
 	}
 	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(secret())
 	return token, expiresAt, err
+}
+
+func GenerateDeviceControlToken(userID, deviceID, ssid int, username string, sessionVersion uint64, ttl time.Duration) (string, time.Time, error) {
+	if username == "" || userID <= 0 || deviceID <= 0 || ssid <= 0 || sessionVersion == 0 {
+		return "", time.Time{}, errors.New("device control token identity fields are required")
+	}
+	if ttl <= 0 || ttl > DeviceControlTokenTTL {
+		ttl = DeviceControlTokenTTL
+	}
+	now := time.Now()
+	expiresAt := now.Add(ttl)
+	claims := Claims{
+		Username:       username,
+		UserID:         userID,
+		DeviceID:       deviceID,
+		SSID:           ssid,
+		SessionVersion: sessionVersion,
+		TokenUse:       TokenUseDeviceControl,
+		RegisteredClaims: jwt.RegisteredClaims{
+			Audience:  jwt.ClaimStrings{DeviceControlAudience},
+			ExpiresAt: jwt.NewNumericDate(expiresAt),
+			IssuedAt:  jwt.NewNumericDate(now),
+			Issuer:    "draarl",
+			Subject:   fmt.Sprintf("%d", userID),
+		},
+	}
+	if !isSecretInitialized() {
+		return "", time.Time{}, errors.New("JWT密钥未初始化，禁止签发令牌")
+	}
+	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(secret())
+	return token, expiresAt, err
+}
+
+func ValidateDeviceControlToken(tokenString string) (*Claims, error) {
+	claims, err := ParseToken(tokenString)
+	if err != nil || claims.TokenUse != TokenUseDeviceControl || !hasUserIdentity(claims) || claims.DeviceID <= 0 || claims.SSID <= 0 {
+		return nil, errors.New("invalid device control token")
+	}
+	foundAudience := false
+	for _, audience := range claims.Audience {
+		if audience == DeviceControlAudience {
+			foundAudience = true
+			break
+		}
+	}
+	if !foundAudience {
+		return nil, errors.New("invalid device control audience")
+	}
+	return claims, nil
 }
 
 // ParseToken 解析JWT令牌

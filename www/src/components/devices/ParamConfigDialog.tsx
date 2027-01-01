@@ -9,8 +9,10 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  FormControlLabel,
   Grid,
   Snackbar,
+  Switch,
   Tab,
   Tabs,
   TextField,
@@ -22,15 +24,24 @@ import { deviceService, type DeviceConfig } from '../../services/device'
 import {
   getDevModelName,
   getDeviceConfigTabs,
+  isGhostDevice,
+  isPlatformOnlyDeviceModel,
   supportsAudioConfig,
   supportsBoardIOPolarityConfig,
   supportsBox32DeviceConfig,
+  supportsNetRadioDeviceConfig,
 } from '../../utils/deviceModel'
 import {
   bandwidthToLevel,
   buildToneSelection,
   ADC_VOLUME_DEFAULT,
   DAC_VOLUME_DEFAULT,
+  PTT_TOGGLE_MODE_DEFAULT,
+  ROGER_BEEP_DEFAULT,
+  SPEAKERPHONE_DEFAULT,
+  TOT_SECONDS_DEFAULT,
+  TTS_ENABLED_DEFAULT,
+  VOL_DOWN_AS_PTT_DEFAULT,
   getDefaultRadioConfig,
   hzToMHz,
   levelToBandwidth,
@@ -43,6 +54,7 @@ import {
   normalizeBleKey,
   normalizeOledBrightness,
   normalizeOledSleepS,
+  normalizeTotSeconds,
   powerToLevel,
   toneSelectionToLegacyValue,
   toneSelectionToToneValue,
@@ -51,6 +63,7 @@ import {
 import { getErrorMessage } from '../../utils/errorMessage'
 import { FrequencyConfigCardContainer } from './frequency/FrequencyConfigCardContainer'
 import { AudioConfigCard } from './system/AudioConfigCard'
+import { NetRadioConfigCard } from './system/NetRadioConfigCard'
 
 interface ParamConfigDialogProps {
   open: boolean
@@ -58,6 +71,7 @@ interface ParamConfigDialogProps {
   deviceName: string
   deviceModel: number
   isOnline: boolean
+  disableSelfSwitch?: boolean
   onClose: () => void
   onDeviceUpdated?: () => void
 }
@@ -68,6 +82,7 @@ export function ParamConfigDialog({
   deviceName,
   deviceModel: reportedDeviceModel,
   isOnline,
+  disableSelfSwitch = false,
   onClose,
   onDeviceUpdated,
 }: ParamConfigDialogProps) {
@@ -88,6 +103,7 @@ export function ParamConfigDialog({
   const [radioConfig, setRadioConfig] = useState<RadioConfigForm>(defaultRadioConfig.current)
   const [platformFormData, setPlatformFormData] = useState({
     name: '',
+    disableSelfSwitch: false,
   })
 
   const tabs = getDeviceConfigTabs(deviceModel)
@@ -135,6 +151,12 @@ export function ParamConfigDialog({
         oledSleepS: normalizeOledSleepS(Number(config.oled_sleep_s)),
         bleEnabled: normalizeActiveHigh(config.ble_enabled),
         bleKey: normalizeBleKey(Number(config.ble_key)),
+        pttToggleMode: config.ptt_toggle_mode === undefined ? PTT_TOGGLE_MODE_DEFAULT : normalizeActiveHigh(config.ptt_toggle_mode),
+        volDownAsPtt: config.vol_down_as_ptt === undefined ? VOL_DOWN_AS_PTT_DEFAULT : normalizeActiveHigh(config.vol_down_as_ptt),
+        speakerphone: config.speakerphone === undefined ? SPEAKERPHONE_DEFAULT : normalizeActiveHigh(config.speakerphone),
+        rogerBeep: config.roger_beep === undefined ? ROGER_BEEP_DEFAULT : normalizeActiveHigh(config.roger_beep),
+        ttsEnabled: config.tts_enabled === undefined ? TTS_ENABLED_DEFAULT : normalizeActiveHigh(config.tts_enabled),
+        totSeconds: config.tot_seconds === undefined ? TOT_SECONDS_DEFAULT : normalizeTotSeconds(Number(config.tot_seconds)),
       })
       setConfigLoaded(true)
     } catch (error) {
@@ -160,12 +182,14 @@ export function ParamConfigDialog({
       setRadioConfig(defaultRadioConfig.current)
       setPlatformFormData({
         name: '',
+        disableSelfSwitch: false,
       })
       return
     }
 
     setPlatformFormData({
       name: deviceName,
+      disableSelfSwitch,
     })
     setDeviceModel(reportedDeviceModel)
     setRadioConfig(defaultRadioConfig.current)
@@ -177,7 +201,7 @@ export function ParamConfigDialog({
     } else {
       setLoading(false)
     }
-  }, [open, deviceId, deviceName, reportedDeviceModel, loadConfig])
+  }, [open, deviceId, deviceName, reportedDeviceModel, disableSelfSwitch, loadConfig])
 
   const saveAndSyncConfig = async (config: Partial<DeviceConfig>) => {
     if (!deviceId || !configLoaded || loading) return
@@ -223,6 +247,18 @@ export function ParamConfigDialog({
   }
 
   const handleSaveAudioAndSync = async () => {
+    if (supportsNetRadioDeviceConfig(deviceModel)) {
+      await saveAndSyncConfig({
+        dac_volume: String(normalizeAudioVolume(radioConfig.dacVolume, DAC_VOLUME_DEFAULT)),
+        ptt_toggle_mode: radioConfig.pttToggleMode ? '1' : '0',
+        vol_down_as_ptt: radioConfig.volDownAsPtt ? '1' : '0',
+        speakerphone: radioConfig.speakerphone ? '1' : '0',
+        roger_beep: radioConfig.rogerBeep ? '1' : '0',
+        tts_enabled: radioConfig.ttsEnabled ? '1' : '0',
+        tot_seconds: String(normalizeTotSeconds(radioConfig.totSeconds)),
+      })
+      return
+    }
     await saveAndSyncConfig({
       adc_gain_db: String(normalizeAdcGainDb(radioConfig.adcGainDb)),
       adc_volume: String(normalizeAudioVolume(radioConfig.adcVolume, ADC_VOLUME_DEFAULT)),
@@ -249,8 +285,10 @@ export function ParamConfigDialog({
 
     setSaving(true)
     try {
+      const canControlSelfSwitch = !isGhostDevice(deviceModel) && !isPlatformOnlyDeviceModel(deviceModel)
       await deviceService.update(deviceId, {
         name: platformFormData.name,
+        ...(canControlSelfSwitch ? { disable_self_switch: platformFormData.disableSelfSwitch } : {}),
       })
       setSnackbar({ open: true, message: '设备信息保存成功', severity: 'success' })
       onDeviceUpdated?.()
@@ -325,6 +363,11 @@ export function ParamConfigDialog({
                 showIOPolarity={supportsBoardIOPolarityConfig(deviceModel)}
                 showBox32Settings={supportsBox32DeviceConfig(deviceModel)}
               />
+            ) : supportsNetRadioDeviceConfig(deviceModel) ? (
+              <NetRadioConfigCard
+                value={radioConfig}
+                onChange={setRadioConfig}
+              />
             ) : (
               <Alert severity="info">当前设备型号暂无可配置的系统参数。</Alert>
             )
@@ -352,6 +395,25 @@ export function ParamConfigDialog({
                   设备型号由客户端上报，Web 端不可修改。
                 </Typography>
               </Grid>
+              {!isGhostDevice(deviceModel) && !isPlatformOnlyDeviceModel(deviceModel) && (
+                <Grid size={12}>
+                  <FormControlLabel
+                    control={(
+                      <Switch
+                        checked={platformFormData.disableSelfSwitch}
+                        onChange={(event) => setPlatformFormData((prev) => ({
+                          ...prev,
+                          disableSelfSwitch: event.target.checked,
+                        }))}
+                      />
+                    )}
+                    label="禁止设备主动切组"
+                  />
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                    开启后，该设备无法通过自控 API 自行切换所在群组（Web 与手机端仍可正常管理）。
+                  </Typography>
+                </Grid>
+              )}
             </Grid>
           )}
         </Box>
@@ -379,7 +441,7 @@ export function ParamConfigDialog({
             {saving ? '保存中...' : (isOnline ? '保存并同步' : '保存配置')}
           </Button>
         )}
-        {currentTab === 'system' && supportsAudioConfig(deviceModel) && (
+        {currentTab === 'system' && (supportsAudioConfig(deviceModel) || supportsNetRadioDeviceConfig(deviceModel)) && (
           <Button
             variant="contained"
             onClick={handleSaveAudioAndSync}

@@ -21,8 +21,8 @@ import (
 
 type object = map[string]any
 type group struct {
-	path                 string
-	authenticated, admin bool
+	path                                string
+	authenticated, admin, deviceControl bool
 }
 type generator struct {
 	functions map[string]*ast.FuncDecl
@@ -143,6 +143,10 @@ func applyMiddleware(gr group, args []ast.Expr) group {
 		if strings.Contains(name, "AuthMiddleware") {
 			gr.authenticated = true
 		}
+		if strings.Contains(name, "DeviceControlAuth") {
+			gr.authenticated = true
+			gr.deviceControl = true
+		}
 		if strings.Contains(name, "RequireAdmin") {
 			gr.admin = true
 		}
@@ -247,6 +251,9 @@ func (g *generator) operation(gr group, method, suffix string, handler ast.Expr)
 	if gr.authenticated {
 		op["security"] = []object{{"bearerAuth": []string{}}}
 	}
+	if gr.deviceControl {
+		op["x-auth-scope"] = "device-control"
+	}
 	if gr.admin {
 		op["x-required-role"] = "admin"
 	}
@@ -283,7 +290,7 @@ func (g *generator) operation(gr group, method, suffix string, handler ast.Expr)
 					parameters = append(parameters, object{"name": key, "in": "query", "required": false, "schema": object{"type": "string"}})
 				}
 			}
-			if sel.Sel.Name == "ShouldBindJSON" {
+			if sel.Sel.Name == "ShouldBindJSON" || sel.Sel.Name == "ShouldBindBodyWith" {
 				if address, ok := call.Args[0].(*ast.UnaryExpr); ok {
 					if typ := variables[exprName(address.X)]; typ != nil {
 						op["requestBody"] = object{"required": true, "content": object{"application/json": object{"schema": g.schema(typ, 0)}}}

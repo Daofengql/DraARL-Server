@@ -23,6 +23,25 @@ export const OLED_SLEEP_STEP_S = 15
 export const OLED_SLEEP_DEFAULT_S = 0
 export const BLE_ENABLED_DEFAULT = false
 export const BLE_KEY_DEFAULT = 104
+export const PTT_TOGGLE_MODE_DEFAULT = false
+export const VOL_DOWN_AS_PTT_DEFAULT = false
+export const SPEAKERPHONE_DEFAULT = true
+export const ROGER_BEEP_DEFAULT = true
+export const TTS_ENABLED_DEFAULT = true
+export const TOT_SECONDS_MIN = 15
+export const TOT_SECONDS_MAX = 180
+export const TOT_SECONDS_STEP = 15
+export const TOT_SECONDS_DEFAULT = 60
+
+export const TOT_SECONDS_OPTIONS: Array<{ value: number; label: string }> = [
+  { value: 15, label: '15 秒' },
+  { value: 30, label: '30 秒' },
+  { value: 45, label: '45 秒' },
+  { value: 60, label: '60 秒（默认）' },
+  { value: 90, label: '90 秒' },
+  { value: 120, label: '120 秒' },
+  { value: 180, label: '180 秒' },
+]
 
 export const OLED_BRIGHTNESS_OPTIONS = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100] as const
 export const OLED_SLEEP_OPTIONS: Array<{ value: number; label: string }> = [
@@ -78,6 +97,12 @@ export interface RadioConfigForm {
   oledSleepS: number
   bleEnabled: boolean
   bleKey: number
+  pttToggleMode: boolean
+  volDownAsPtt: boolean
+  speakerphone: boolean
+  rogerBeep: boolean
+  ttsEnabled: boolean
+  totSeconds: number
 }
 
 export interface FrequencyCardCapabilities {
@@ -172,6 +197,12 @@ export function getDefaultRadioConfig(): RadioConfigForm {
     oledSleepS: OLED_SLEEP_DEFAULT_S,
     bleEnabled: BLE_ENABLED_DEFAULT,
     bleKey: BLE_KEY_DEFAULT,
+    pttToggleMode: PTT_TOGGLE_MODE_DEFAULT,
+    volDownAsPtt: VOL_DOWN_AS_PTT_DEFAULT,
+    speakerphone: SPEAKERPHONE_DEFAULT,
+    rogerBeep: ROGER_BEEP_DEFAULT,
+    ttsEnabled: TTS_ENABLED_DEFAULT,
+    totSeconds: TOT_SECONDS_DEFAULT,
   }
 }
 
@@ -372,6 +403,14 @@ export function isValidBleKey(key: number): boolean {
 
 export function normalizeBleKey(key: number): number {
   return isValidBleKey(key) ? key : BLE_KEY_DEFAULT
+}
+
+export function normalizeTotSeconds(seconds: number): number {
+  if (!Number.isFinite(seconds)) {
+    return TOT_SECONDS_DEFAULT
+  }
+  const clamped = Math.max(TOT_SECONDS_MIN, Math.min(TOT_SECONDS_MAX, Math.round(seconds)))
+  return clamped
 }
 
 export function powerToLevel(power: PowerOption): '1' | '3' {

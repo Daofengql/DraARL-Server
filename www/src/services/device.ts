@@ -24,6 +24,7 @@ interface BackendDevice {
   priority?: number
   disable_send?: boolean
   disable_recv?: boolean
+  disable_self_switch?: boolean
   qth?: string
   last_online_ip?: string
   last_online_ip_location?: string
@@ -52,6 +53,7 @@ const normalizeDevice = (d: BackendDevice): Device => ({
   priority: d.priority,
   disable_send: d.disable_send,
   disable_recv: d.disable_recv,
+  disable_self_switch: d.disable_self_switch,
   qth: d.qth,
   last_online_ip: d.last_online_ip,
   last_online_ip_location: d.last_online_ip_location,
@@ -148,6 +150,7 @@ export const deviceService = {
       priority: data.priority,
       disable_send: data.disable_send,
       disable_recv: data.disable_recv,
+      disable_self_switch: data.disable_self_switch,
       qth: data.qth,
       note: data.note,
       password: data.password,
@@ -244,4 +247,10 @@ export interface DeviceConfig {
   oled_sleep_s?: string                // OLED 自动息屏秒数 (0-600, 步进 15)
   ble_enabled?: string                 // BLE PTT 开关 (0=关, 1=开)
   ble_key?: string                     // BLE PTT HID 键码
+  ptt_toggle_mode?: string             // 点按切换发射 (0=长按, 1=切换)
+  vol_down_as_ptt?: string             // 音量下键作 PTT (0=关, 1=开)
+  speakerphone?: string                // 外放扬声器 (0=关, 1=开)
+  roger_beep?: string                  // PTT 提示音 (0=关, 1=开)
+  tts_enabled?: string                 // TTS 语音播报 (0=关, 1=开)
+  tot_seconds?: string                 // 发射超时保护 TOT (15-180 秒)
 }

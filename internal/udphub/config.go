@@ -50,6 +50,12 @@ const (
 	TLVTypeOLEDSleepS     byte = 0x17 // OLED 自动息屏秒数 (2 bytes, big-endian uint16 0-600, 步进 15)
 	TLVTypeBLEEnabled     byte = 0x18 // BLE PTT 开关 (1 byte, uint8 0=关闭, 1=开启)
 	TLVTypeBLEKey         byte = 0x19 // BLE PTT HID 键码 (1 byte, uint8 USB HID usage ID)
+	TLVTypePttToggleMode  byte = 0x1A // 公网机 PTT 模式 (1 byte, 0=按住说话, 1=点按切换)
+	TLVTypeVolDownAsPtt   byte = 0x1B // 公网机音量下键作 PTT (1 byte, 0=关闭, 1=开启)
+	TLVTypeSpeakerphone   byte = 0x1C // 公网机外放扬声器 (1 byte, 0=听筒, 1=外放)
+	TLVTypeRogerBeep      byte = 0x1D // 公网机 PTT 提示音 (1 byte, 0=关闭, 1=开启)
+	TLVTypeTtsEnabled     byte = 0x1E // 公网机 TTS 播报 (1 byte, 0=关闭, 1=开启)
+	TLVTypeTotSeconds     byte = 0x1F // 公网机发射限时 TOT 秒数 (1 byte, 15-180)
 )
 
 // 配置键名映射 (TLV Type -> 数据库 Key)
@@ -75,6 +81,12 @@ var tlvTypeToKeyMap = map[byte]string{
 	TLVTypeOLEDSleepS:     ConfigKeyOLEDSleepS,
 	TLVTypeBLEEnabled:     ConfigKeyBLEEnabled,
 	TLVTypeBLEKey:         ConfigKeyBLEKey,
+	TLVTypePttToggleMode:  ConfigKeyPttToggleMode,
+	TLVTypeVolDownAsPtt:   ConfigKeyVolDownAsPtt,
+	TLVTypeSpeakerphone:   ConfigKeySpeakerphone,
+	TLVTypeRogerBeep:      ConfigKeyRogerBeep,
+	TLVTypeTtsEnabled:     ConfigKeyTtsEnabled,
+	TLVTypeTotSeconds:     ConfigKeyTotSeconds,
 }
 
 // 配置键名反向映射 (数据库 Key -> TLV Type)
@@ -100,6 +112,12 @@ var keyToTlvTypeMap = map[string]byte{
 	ConfigKeyOLEDSleepS:     TLVTypeOLEDSleepS,
 	ConfigKeyBLEEnabled:     TLVTypeBLEEnabled,
 	ConfigKeyBLEKey:         TLVTypeBLEKey,
+	ConfigKeyPttToggleMode:  TLVTypePttToggleMode,
+	ConfigKeyVolDownAsPtt:   TLVTypeVolDownAsPtt,
+	ConfigKeySpeakerphone:   TLVTypeSpeakerphone,
+	ConfigKeyRogerBeep:      TLVTypeRogerBeep,
+	ConfigKeyTtsEnabled:     TLVTypeTtsEnabled,
+	ConfigKeyTotSeconds:     TLVTypeTotSeconds,
 }
 
 const (
@@ -107,6 +125,7 @@ const (
 	deviceConfigProfileBoxV1EXAudio   = "esp32-no-radio-audio-v1"
 	deviceConfigProfileBox32ANARadio  = "box32-ana-radio-v1"
 	deviceConfigProfileBox32ANAEAudio = "box32-ana-e-audio-v1"
+	deviceConfigProfileNetRadio       = "netradio-v1"
 )
 
 var deviceConfigProfileAllowedKeys = map[string]map[string]struct{}{
@@ -162,6 +181,15 @@ var deviceConfigProfileAllowedKeys = map[string]map[string]struct{}{
 		ConfigKeyBLEEnabled:     {},
 		ConfigKeyBLEKey:         {},
 	},
+	deviceConfigProfileNetRadio: {
+		ConfigKeyDACVolume:     {},
+		ConfigKeyPttToggleMode: {},
+		ConfigKeyVolDownAsPtt:  {},
+		ConfigKeySpeakerphone:  {},
+		ConfigKeyRogerBeep:     {},
+		ConfigKeyTtsEnabled:    {},
+		ConfigKeyTotSeconds:    {},
+	},
 }
 
 func resolveDeviceConfigProfile(dev *models.Device) string {
@@ -182,6 +210,8 @@ func DeviceConfigProfile(devModel int) string {
 		return deviceConfigProfileBox32ANARadio
 	case int(protocol.DraARLDevModelBox32ANAE):
 		return deviceConfigProfileBox32ANAEAudio
+	case int(protocol.DraARLDevModelNetRadio):
+		return deviceConfigProfileNetRadio
 	default:
 		return ""
 	}
@@ -253,6 +283,12 @@ var tlvLengthMap = map[byte]int{
 	TLVTypeOLEDSleepS:     2,
 	TLVTypeBLEEnabled:     1,
 	TLVTypeBLEKey:         1,
+	TLVTypePttToggleMode:  1,
+	TLVTypeVolDownAsPtt:   1,
+	TLVTypeSpeakerphone:   1,
+	TLVTypeRogerBeep:      1,
+	TLVTypeTtsEnabled:     1,
+	TLVTypeTotSeconds:     1,
 }
 
 // DeviceConfig 设备配置结构体（用于内存表示）
@@ -355,7 +391,9 @@ func encodeTLVValue(tlvType byte, value string) ([]byte, bool) {
 	case TLVTypeSqlLevel, TLVTypePowerLevel, TLVTypeTxBandwidth,
 		TLVTypeADCGainDB, TLVTypeADCVolume, TLVTypeDACVolume,
 		TLVTypeSQLActiveHigh, TLVTypePTTActiveHigh,
-		TLVTypeOLEDBrightness, TLVTypeBLEEnabled, TLVTypeBLEKey:
+		TLVTypeOLEDBrightness, TLVTypeBLEEnabled, TLVTypeBLEKey,
+		TLVTypePttToggleMode, TLVTypeVolDownAsPtt, TLVTypeSpeakerphone,
+		TLVTypeRogerBeep, TLVTypeTtsEnabled, TLVTypeTotSeconds:
 		// 1 byte, uint8
 		var val uint8
 		if _, err := fmt.Sscanf(value, "%d", &val); err != nil {
@@ -500,6 +538,19 @@ func decodeTLVValue(tlvType byte, data []byte) (string, bool) {
 
 	case TLVTypeBLEEnabled:
 		if len(data) != 1 || data[0] > 1 {
+			return "", false
+		}
+		return fmt.Sprintf("%d", data[0]), true
+
+	case TLVTypePttToggleMode, TLVTypeVolDownAsPtt, TLVTypeSpeakerphone,
+		TLVTypeRogerBeep, TLVTypeTtsEnabled:
+		if len(data) != 1 || data[0] > 1 {
+			return "", false
+		}
+		return fmt.Sprintf("%d", data[0]), true
+
+	case TLVTypeTotSeconds:
+		if len(data) != 1 || int(data[0]) < TotMinSeconds || int(data[0]) > TotMaxSeconds {
 			return "", false
 		}
 		return fmt.Sprintf("%d", data[0]), true

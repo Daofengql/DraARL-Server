@@ -43,6 +43,7 @@ type DeviceInfo struct {
 	IsOnline             bool   `json:"is_online"`
 	DisableSend          bool   `json:"disable_send"`
 	DisableRecv          bool   `json:"disable_recv"`
+	DisableSelfSwitch    bool   `json:"disable_self_switch"`
 	QTH                  string `json:"qth"`
 	LastOnlineIP         string `json:"last_online_ip,omitempty"`
 	LastOnlineIPLocation string `json:"last_online_ip_location,omitempty"`
@@ -190,8 +191,9 @@ func GetDevices(c *gin.Context) {
 			Status:               d.Status,
 			Priority:             d.Priority,
 			IsOnline:             d.ISOnline,
-			DisableSend:          d.DisableSend, // 补充设备级禁发状态
-			DisableRecv:          d.DisableRecv, // 补充设备级禁收状态
+			DisableSend:          d.DisableSend,       // 补充设备级禁发状态
+			DisableRecv:          d.DisableRecv,       // 补充设备级禁收状态
+			DisableSelfSwitch:    d.DisableSelfSwitch, // 是否禁止设备主动切组
 			QTH:                  d.QTH,
 			LastOnlineIP:         d.LastOnlineIP,
 			LastOnlineIPLocation: getIPLocation(d.LastOnlineIP),
@@ -313,6 +315,9 @@ func GetDevice(c *gin.Context) {
 			"status":                  device.Status,
 			"priority":                device.Priority,
 			"is_online":               device.ISOnline,
+			"disable_send":            device.DisableSend,
+			"disable_recv":            device.DisableRecv,
+			"disable_self_switch":     device.DisableSelfSwitch,
 			"last_online_ip":          device.LastOnlineIP,
 			"last_online_ip_location": getIPLocation(device.LastOnlineIP),
 			"owner_id":                device.OwnerID,
@@ -325,13 +330,14 @@ func GetDevice(c *gin.Context) {
 
 // UpdateDeviceRequest 更新设备请求
 type UpdateDeviceRequest struct {
-	Name        string `json:"name"`
-	GroupID     int    `json:"group_id"`
-	Status      int8   `json:"status"`
-	Priority    int    `json:"priority"`
-	Note        string `json:"note"`
-	DisableSend *bool  `json:"disable_send"` // 设备级禁发（可选字段）
-	DisableRecv *bool  `json:"disable_recv"` // 设备级禁收（可选字段）
+	Name              string `json:"name"`
+	GroupID           int    `json:"group_id"`
+	Status            int8   `json:"status"`
+	Priority          int    `json:"priority"`
+	Note              string `json:"note"`
+	DisableSend       *bool  `json:"disable_send"`        // 设备级禁发（可选字段）
+	DisableRecv       *bool  `json:"disable_recv"`        // 设备级禁收（可选字段）
+	DisableSelfSwitch *bool  `json:"disable_self_switch"` // 禁止设备主动切换群组（可选字段）
 }
 
 // UpdateDevice 更新设备
@@ -393,6 +399,7 @@ func UpdateDevice(c *gin.Context) {
 	oldGroupID := device.GroupIDValue()
 	oldDisableSend := device.DisableSend
 	oldDisableRecv := device.DisableRecv
+	oldDisableSelfSwitch := device.DisableSelfSwitch
 
 	// 更新字段
 	updates := make(map[string]interface{})
@@ -421,6 +428,10 @@ func UpdateDevice(c *gin.Context) {
 	if req.DisableRecv != nil {
 		updates["disable_recv"] = *req.DisableRecv
 		device.DisableRecv = *req.DisableRecv
+	}
+	if req.DisableSelfSwitch != nil {
+		updates["disable_self_switch"] = *req.DisableSelfSwitch
+		device.DisableSelfSwitch = *req.DisableSelfSwitch
 	}
 
 	if err := repo.UpdateDeviceFields(id, updates); err != nil {
@@ -457,9 +468,9 @@ func UpdateDevice(c *gin.Context) {
 		operatorCallSign = currentUser.CallSign
 	}
 	oplog.AddLog(
-		fmt.Sprintf("更新设备信息: device_id=%d, owner_id=%d, group_id=%d->%d, status=%d, priority=%d, disable_send=%t->%t, disable_recv=%t->%t",
+		fmt.Sprintf("更新设备信息: device_id=%d, owner_id=%d, group_id=%d->%d, status=%d, priority=%d, disable_send=%t->%t, disable_recv=%t->%t, disable_self_switch=%t->%t",
 			id, device.OwnerID, oldGroupID, device.GroupIDValue(), device.Status, device.Priority,
-			oldDisableSend, device.DisableSend, oldDisableRecv, device.DisableRecv),
+			oldDisableSend, device.DisableSend, oldDisableRecv, device.DisableRecv, oldDisableSelfSwitch, device.DisableSelfSwitch),
 		"device_update",
 		operatorID,
 		operatorName,

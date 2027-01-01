@@ -72,6 +72,10 @@ func registrationConfigKey() string {
 	return "config:system:registration:v1"
 }
 
+func captchaConfigKey() string {
+	return "config:system:captcha:v1"
+}
+
 func publicMonitorConfigKey() string {
 	return "config:system:public_monitor:v1"
 }
@@ -248,6 +252,24 @@ func (c *ConfigCache) GetRegistrationConfig(ctx context.Context) (*gormdb.Regist
 	return dbConfig, nil
 }
 
+// GetPublicCaptchaConfig 获取公开的非敏感验证码配置（带缓存，绝不缓存密钥）。
+func (c *ConfigCache) GetPublicCaptchaConfig(ctx context.Context) (*gormdb.PublicCaptchaConfig, error) {
+	key := captchaConfigKey()
+
+	var config gormdb.PublicCaptchaConfig
+	if err := c.cache.Get(ctx, key, &config); err == nil {
+		return &config, nil
+	}
+
+	dbConfig, err := gormdb.GetSiteConfigRepo().WithContext(ctx).GetCaptchaConfig()
+	if err != nil {
+		return nil, err
+	}
+	publicView := dbConfig.PublicView()
+	_ = c.cache.Set(ctx, key, publicView, 0)
+	return publicView, nil
+}
+
 // GetPublicMonitorConfig 获取公共实时监听大屏配置（带缓存）。
 func (c *ConfigCache) GetPublicMonitorConfig(ctx context.Context) (*gormdb.PublicMonitorConfig, error) {
 	key := publicMonitorConfigKey()
@@ -330,6 +352,11 @@ func (c *ConfigCache) InvalidateRegistrationConfig(ctx context.Context) error {
 	return c.cache.Delete(ctx, registrationConfigKey())
 }
 
+// InvalidateCaptchaConfig 使验证码公开配置缓存失效。
+func (c *ConfigCache) InvalidateCaptchaConfig(ctx context.Context) error {
+	return c.cache.Delete(ctx, captchaConfigKey())
+}
+
 // InvalidatePublicMonitorConfig 使公共实时监听大屏配置缓存失效。
 func (c *ConfigCache) InvalidatePublicMonitorConfig(ctx context.Context) error {
 	return c.cache.Delete(ctx, publicMonitorConfigKey())
@@ -344,6 +371,7 @@ func (c *ConfigCache) InvalidateAll(ctx context.Context) error {
 		aprsConfigKey(),
 		accessDiscoveryConfigKey(),
 		registrationConfigKey(),
+		captchaConfigKey(),
 		publicMonitorConfigKey(),
 	)
 }

@@ -161,9 +161,62 @@ const (
 	CategoryCommConfig      = "comm_config"
 	CategorySMTP            = "smtp"
 	CategoryRegistration    = "registration"
+	CategoryCaptcha         = "captcha"
 	CategoryAccessDiscovery = "access_discovery"
 	CategoryPublicMonitor   = "public_monitor"
 )
+
+const (
+	CaptchaProviderSystem  = "system"
+	CaptchaProviderGeetest = "geetest"
+)
+
+// CaptchaConfig 验证码配置
+type CaptchaConfig struct {
+	Provider             string `json:"provider"`
+	GeetestCaptchaID     string `json:"geetest_captcha_id"`
+	GeetestCaptchaKey    string `json:"geetest_captcha_key"`
+	GeetestKeyConfigured bool   `json:"geetest_key_configured"`
+	Revision             int64  `json:"revision"`
+}
+
+// PublicCaptchaConfig 非敏感公开验证码配置
+type PublicCaptchaConfig struct {
+	Provider         string `json:"provider"`
+	GeetestCaptchaID string `json:"geetest_captcha_id,omitempty"`
+	Revision         int64  `json:"-"`
+}
+
+// DefaultCaptchaConfig 返回默认验证码配置
+func DefaultCaptchaConfig() *CaptchaConfig {
+	return &CaptchaConfig{
+		Provider: CaptchaProviderSystem,
+		Revision: 1,
+	}
+}
+
+// PublicView 返回不含密钥的公开视图
+func (c *CaptchaConfig) PublicView() *PublicCaptchaConfig {
+	if c == nil || c.Provider != CaptchaProviderGeetest {
+		rev := int64(1)
+		if c != nil && c.Revision > 0 {
+			rev = c.Revision
+		}
+		return &PublicCaptchaConfig{
+			Provider: CaptchaProviderSystem,
+			Revision: rev,
+		}
+	}
+	rev := c.Revision
+	if rev <= 0 {
+		rev = 1
+	}
+	return &PublicCaptchaConfig{
+		Provider:         CaptchaProviderGeetest,
+		GeetestCaptchaID: c.GeetestCaptchaID,
+		Revision:         rev,
+	}
+}
 
 const (
 	PublicMonitorDefaultMaxConnections      = 100
@@ -640,6 +693,55 @@ func (r *SiteConfigRepository) SetRegistrationConfig(config RegistrationConfig) 
 			Category:    CategoryRegistration,
 			Description: "注册时是否必须验证邮箱",
 		},
+	}
+	return r.SetBatch(configs)
+}
+
+// GetCaptchaConfig 获取验证码配置（密钥列经 unsealAndMigrateSiteConfigs 自动解密）
+func (r *SiteConfigRepository) GetCaptchaConfig() (*CaptchaConfig, error) {
+	configs, err := r.GetByCategory(CategoryCaptcha)
+	if err != nil {
+		return nil, err
+	}
+
+	result := DefaultCaptchaConfig()
+	for _, cfg := range configs {
+		switch cfg.Key {
+		case "captcha.provider":
+			if strings.TrimSpace(cfg.Value) == CaptchaProviderGeetest {
+				result.Provider = CaptchaProviderGeetest
+			} else {
+				result.Provider = CaptchaProviderSystem
+			}
+		case "captcha.geetest_captcha_id":
+			result.GeetestCaptchaID = strings.TrimSpace(cfg.Value)
+		case "captcha.geetest_secret_key":
+			result.GeetestCaptchaKey = strings.TrimSpace(cfg.Value)
+		case "captcha.revision":
+			if val, parseErr := strconv.ParseInt(strings.TrimSpace(cfg.Value), 10, 64); parseErr == nil && val > 0 {
+				result.Revision = val
+			}
+		}
+	}
+	result.GeetestKeyConfigured = result.GeetestCaptchaKey != ""
+	return result, nil
+}
+
+// SetCaptchaConfig 保存验证码配置（captcha.geetest_secret_key 自动走 AES-GCM 静态加密）
+func (r *SiteConfigRepository) SetCaptchaConfig(cfg CaptchaConfig) error {
+	provider := CaptchaProviderSystem
+	if strings.TrimSpace(cfg.Provider) == CaptchaProviderGeetest {
+		provider = CaptchaProviderGeetest
+	}
+	revision := cfg.Revision
+	if revision <= 0 {
+		revision = 1
+	}
+	configs := []SiteConfig{
+		{Key: "captcha.provider", Value: provider, Category: CategoryCaptcha, Description: "验证码提供方(system/geetest)"},
+		{Key: "captcha.geetest_captcha_id", Value: strings.TrimSpace(cfg.GeetestCaptchaID), Category: CategoryCaptcha, Description: "极验 v4 Captcha ID"},
+		{Key: "captcha.geetest_secret_key", Value: strings.TrimSpace(cfg.GeetestCaptchaKey), Category: CategoryCaptcha, Description: "极验 v4 Captcha Key"},
+		{Key: "captcha.revision", Value: strconv.FormatInt(revision, 10), Category: CategoryCaptcha, Description: "验证码配置版本号"},
 	}
 	return r.SetBatch(configs)
 }

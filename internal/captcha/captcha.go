@@ -9,9 +9,11 @@ import (
 
 // CaptchaResult 验证码结果
 type CaptchaResult struct {
-	ID     string `json:"captcha_id"`
-	Image  string `json:"captcha_image"` // base64编码的图片
-	Expire int    `json:"expire"`        // 有效期(秒)
+	ID           string            `json:"captcha_id"`
+	Image        string            `json:"captcha_image"` // base64编码的图片
+	Expire       int               `json:"expire"`        // 有效期(秒)
+	Provider     string            `json:"provider"`
+	PublicConfig map[string]string `json:"public_config,omitempty"`
 }
 
 // CaptchaService 验证码服务
@@ -66,9 +68,10 @@ func Generate() (*CaptchaResult, error) {
 	}
 
 	return &CaptchaResult{
-		ID:     id,
-		Image:  b64s,
-		Expire: int(captchaService.expire.Seconds()),
+		ID:       id,
+		Image:    b64s,
+		Expire:   int(captchaService.expire.Seconds()),
+		Provider: "system",
 	}, nil
 }
 

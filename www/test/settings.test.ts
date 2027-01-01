@@ -2,10 +2,10 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { validateBrandResource } from '../src/pages/settings/brandResources.ts'
-import { normalizeSiteConfigs, serializeSystemInfo } from '../src/pages/settings/configNormalization.ts'
+import { normalizeCaptchaConfig, normalizeSiteConfigs, serializeSystemInfo } from '../src/pages/settings/configNormalization.ts'
 import { getEventTypeLabel } from '../src/pages/settings/eventTypes.ts'
 import { buildOperatorLogParams } from '../src/pages/settings/operatorLogQuery.ts'
-import { validateCommSettings, validatePublicMonitor } from '../src/pages/settings/validation.ts'
+import { validateCaptchaConfig, validateCommSettings, validatePublicMonitor } from '../src/pages/settings/validation.ts'
 import { createDefaultSiteConfigs } from '../src/pages/settings/types.ts'
 import { brandPreviewURL, selectSiteLogo } from '../src/utils/siteBranding.ts'
 
@@ -153,4 +153,59 @@ test('normalizes and validates public monitor configuration rules', () => {
   })
   assert.deepEqual(normalized.publicMonitor.allowed_group_ids, [999, 1001])
   assert.deepEqual(normalized.publicMonitor.boards[0].group_ids, [999])
+})
+
+test('normalizes and validates captcha configuration rules', () => {
+  const defaults = createDefaultSiteConfigs().captcha
+  assert.equal(defaults.provider, 'system')
+  assert.equal(defaults.revision, 1)
+  assert.equal(validateCaptchaConfig(defaults), null)
+
+  // Normalization clears plaintext key and clear toggle
+  const normalized = normalizeCaptchaConfig({
+    provider: 'geetest',
+    geetest_captcha_id: ' 0123456789abcdef0123456789abcdef ',
+    geetest_captcha_key: 'should-never-stay',
+    geetest_key_configured: true,
+    clear_geetest_key: true,
+    revision: 5,
+  })
+  assert.equal(normalized.provider, 'geetest')
+  assert.equal(normalized.geetest_captcha_id, '0123456789abcdef0123456789abcdef')
+  assert.equal(normalized.geetest_captcha_key, '')
+  assert.equal(normalized.geetest_key_configured, true)
+  assert.equal(normalized.clear_geetest_key, false)
+  assert.equal(normalized.revision, 5)
+
+  // Invalid provider or malformed ID
+  assert.ok(validateCaptchaConfig({ ...defaults, provider: 'unknown' as 'system' }))
+  assert.ok(validateCaptchaConfig({ ...defaults, geetest_captcha_id: 'invalid-id' }))
+  assert.ok(validateCaptchaConfig({ ...defaults, geetest_captcha_key: 'x'.repeat(129) }))
+
+  // Enabling geetest requires valid 32-hex ID and effective key
+  assert.ok(validateCaptchaConfig({ ...defaults, provider: 'geetest' }))
+  assert.ok(validateCaptchaConfig({
+    ...defaults,
+    provider: 'geetest',
+    geetest_captcha_id: '0123456789abcdef0123456789abcdef',
+  }))
+  assert.equal(validateCaptchaConfig({
+    ...defaults,
+    provider: 'geetest',
+    geetest_captcha_id: '0123456789abcdef0123456789abcdef',
+    geetest_key_configured: true,
+  }), null)
+  assert.ok(validateCaptchaConfig({
+    ...defaults,
+    provider: 'geetest',
+    geetest_captcha_id: '0123456789abcdef0123456789abcdef',
+    geetest_key_configured: true,
+    clear_geetest_key: true,
+  }))
+  assert.equal(validateCaptchaConfig({
+    ...defaults,
+    provider: 'geetest',
+    geetest_captcha_id: '0123456789abcdef0123456789abcdef',
+    geetest_captcha_key: 'new-secret',
+  }), null)
 })

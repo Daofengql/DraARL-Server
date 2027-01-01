@@ -236,6 +236,7 @@ local 驱动专用直传入口；校验 query 中的 `token` 与 `key` 后写入
   "data": {
     "icp": { "icp": "粤ICP备xxxx号" },
     "systemInfo": { "name": "DraARL", "logo_url": "/logo.png?v=...", "logo_dark_url": "/logo-dark.png?v=...", "favicon_url": "/favicon.ico?v=..." },
+    "captcha": { "provider": "system", "geetest_captcha_id": "" },
     "sso_enabled": true,
     "sso_name": "Keycloak"
   }
@@ -260,6 +261,8 @@ local 驱动专用直传入口；校验 query 中的 `token` 与 `key` 后写入
 - `DELETE /api/config/favicon`
 - `GET /api/config/smtp`
 - `PUT /api/config/smtp`
+- `GET /api/config/captcha`（获取验证码配置；绝不回显明文 `geetest_captcha_key`，仅返回 `geetest_key_configured` 与 `revision`）
+- `PUT /api/config/captcha`（切换 `system`/`geetest`、更新极验 ID/Key 或设置 `clear_geetest_key: true`；留空 Key 表示保留现有密钥；禁用直接通过 `PUT /api/config` 写入 `captcha.*`）
 - `GET /api/config/public-monitor`（公共实时监听大屏配置读取；对应的公开免登录元数据与 `/ws/monitor` 接入见 [14-公共实时监听接口](public-monitor.md)）
 - `PUT /api/config/public-monitor`（更新大屏开关、并发配额与看板目录，禁用直接通过 `PUT /api/config` 写入 `public_monitor.*`）
 - `PUT /api/admin/groups/:id/public-monitor`（在群组管理弹窗内按单群组配置是否接入公共大屏及所属看板）

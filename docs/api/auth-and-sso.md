@@ -293,3 +293,15 @@
 - `POST /api/auth/qr/confirm`（JWT）：手机确认授权，生成 30s 有效的一次性 `exchange_ticket`。
 - `POST /api/auth/qr/reject`（JWT）：手机取消本次登录，将状态置为 `rejected`。
 - `POST /api/auth/qr/exchange`（Public）：Web 端使用 `{ "token", "exchange_ticket" }` 一次性换取与普通登录一致的 `token/refresh_token/user`（重放返回 `401`）。
+
+> 移动端 Web 登录页不渲染二维码，而是复用上述三步接口生成 `draarl://qr-login?token=<64hex>` 并通过浏览器 URL Schema 唤起 DraARL Android App；用户在 App 内确认后返回浏览器，`visibilitychange`/`focus` 会立即触发状态查询与换票登录。
+
+## 11. 验证码（系统图片 / 极验 GeeTest v4）
+
+- `GET /api/captcha`（Public，限流）：响应头固定 `Cache-Control: no-store`。
+  - 系统图片模式返回 `{ captcha_id, captcha_image, expire, provider: "system" }`。
+  - 极验 v4 模式返回 `{ captcha_id: "gt.<revision>.<nonce>", captcha_image: "", expire: 300, provider: "geetest", public_config: { captcha_id: "<32hex>" } }`，并在服务端绑定客户端 IP。
+- `POST /api/captcha/verify`（Public，限流）：极验 v4 二次核验接口。
+  - 请求体支持 `{ "captcha_id": "gt.<rev>.<nonce>", "token": "<json>" }` 或直接平铺 `{ "captcha_id", "lot_number", "captcha_output", "pass_token", "gen_time" }`。
+  - 服务端校验挑战归属 IP 与配置版本、以 `lot_number` 做 10 分钟防重放、使用 `HMAC-SHA256(lot_number, geetest_secret_key)` 请求 `https://gcaptcha4.geetest.com/validate`（失败即拒绝）。
+  - 成功后签发 2 分钟有效、单次使用且绑定 IP 的 `{ captcha_id, captcha_code, expire: 120 }`，直接回传给 `POST /api/auth/login` 与 `POST /api/auth/send-code`。

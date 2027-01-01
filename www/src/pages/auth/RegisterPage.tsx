@@ -19,6 +19,8 @@ import Radio from '@mui/icons-material/Radio'
 import CheckCircle from '@mui/icons-material/CheckCircle'
 import ContentCopy from '@mui/icons-material/ContentCopy'
 import { authService, captchaService, emailAuthService } from '../../services'
+import type { CaptchaResponse } from '../../services/auth'
+import { CaptchaField } from '../../components/common/CaptchaField'
 import { usePublicConfig } from '../../hooks/usePublicConfig'
 import { useSiteLogo } from '../../hooks/useSiteLogo'
 import { usePageTitle } from '../../hooks/usePageTitle'
@@ -70,9 +72,8 @@ export function RegisterPage() {
   const [devicePassword, setDevicePassword] = useState('')
 
   // 邮箱验证相关状态
-  const [captchaId, setCaptchaId] = useState('')
+  const [captcha, setCaptcha] = useState<CaptchaResponse | null>(null)
   const [captchaCode, setCaptchaCode] = useState('')
-  const [captchaImage, setCaptchaImage] = useState('')
   const [emailCode, setEmailCode] = useState('')
   const [sessionId, setSessionId] = useState('')
   const [countdown, setCountdown] = useState(0)
@@ -97,12 +98,12 @@ export function RegisterPage() {
     }
   }, [activeStep, requireEmailVerification])
 
-  // 获取图片验证码
+  // 获取验证码
   const getCaptcha = async () => {
+    setCaptchaCode('')
     try {
       const res = await captchaService.getCaptcha()
-      setCaptchaId(res.captcha_id)
-      setCaptchaImage(res.captcha_image)
+      setCaptcha(res)
     } catch {
       // 静默失败
     }
@@ -221,7 +222,7 @@ export function RegisterPage() {
       return
     }
     if (!captchaCode) {
-      setError('请输入图片验证码')
+      setError(captcha?.provider === 'geetest' ? '请先完成安全验证' : '请输入图片验证码')
       return
     }
 
@@ -231,7 +232,7 @@ export function RegisterPage() {
       const res = await emailAuthService.sendCode({
         email: formData.email,
         purpose: 'register',
-        captcha_id: captchaId,
+        captcha_id: captcha?.captcha_id || '',
         captcha_code: captchaCode,
       })
       setSessionId(res.session_id)
@@ -442,30 +443,13 @@ export function RegisterPage() {
                   disabled
                   helperText="邮箱地址已在上一步填写"
                 />
-                <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, gap: 1, alignItems: { xs: 'stretch', sm: 'center' } }}>
-                  <TextField
-                    fullWidth
-                    label="图片验证码"
-                    value={captchaCode}
-                    onChange={(e) => setCaptchaCode(e.target.value)}
-                    sx={{ flex: 1, minWidth: 180 }}
-                  />
-                  <Box
-                    component="img"
-                    src={captchaImage}
-                    alt="验证码"
-                    onClick={getCaptcha}
-                    sx={{
-                      height: 64,
-                      width: { xs: '100%', sm: 180 },
-                      maxWidth: 180,
-                      cursor: 'pointer',
-                      borderRadius: 1,
-                      bgcolor: 'action.hover',
-                      objectFit: 'contain',
-                    }}
-                  />
-                </Box>
+                <CaptchaField
+                  captcha={captcha}
+                  value={captchaCode}
+                  onChange={setCaptchaCode}
+                  onRefresh={() => void getCaptcha()}
+                  disabled={loading}
+                />
                 <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
                   <TextField
                     label="邮箱验证码"

@@ -17,6 +17,8 @@ import Radio from '@mui/icons-material/Radio'
 import Visibility from '@mui/icons-material/Visibility'
 import VisibilityOff from '@mui/icons-material/VisibilityOff'
 import { captchaService, emailAuthService } from '../../services'
+import type { CaptchaResponse } from '../../services/auth'
+import { CaptchaField } from '../../components/common/CaptchaField'
 import { usePublicConfig } from '../../hooks/usePublicConfig'
 import { useSiteLogo } from '../../hooks/useSiteLogo'
 import { usePageTitle } from '../../hooks/usePageTitle'
@@ -27,9 +29,8 @@ export function ForgotPasswordPage() {
   const { config } = usePublicConfig()
   const [step, setStep] = useState(1) // 1: 输入邮箱, 2: 验证码, 3: 设置新密码
   const [email, setEmail] = useState('')
-  const [captchaId, setCaptchaId] = useState('')
+  const [captcha, setCaptcha] = useState<CaptchaResponse | null>(null)
   const [captchaCode, setCaptchaCode] = useState('')
-  const [captchaImage, setCaptchaImage] = useState('')
   const [sessionId, setSessionId] = useState('')
   const [code, setCode] = useState('')
   const [newPassword, setNewPassword] = useState('')
@@ -46,12 +47,12 @@ export function ForgotPasswordPage() {
     getCaptcha()
   }, [])
 
-  // 获取图片验证码
+  // 获取验证码
   const getCaptcha = async () => {
+    setCaptchaCode('')
     try {
       const res = await captchaService.getCaptcha()
-      setCaptchaId(res.captcha_id)
-      setCaptchaImage(res.captcha_image)
+      setCaptcha(res)
     } catch {
       setError('获取验证码失败')
     }
@@ -64,7 +65,7 @@ export function ForgotPasswordPage() {
       return
     }
     if (!captchaCode) {
-      setError('请输入图片验证码')
+      setError(captcha?.provider === 'geetest' ? '请先完成安全验证' : '请输入图片验证码')
       return
     }
 
@@ -74,7 +75,7 @@ export function ForgotPasswordPage() {
       const res = await emailAuthService.sendCode({
         email,
         purpose: 'reset_password',
-        captcha_id: captchaId,
+        captcha_id: captcha?.captcha_id || '',
         captcha_code: captchaCode,
       })
       setSessionId(res.session_id)
@@ -203,31 +204,13 @@ export function ForgotPasswordPage() {
                   required
                   autoFocus
                 />
-                <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, gap: 1, alignItems: { xs: 'stretch', sm: 'center' } }}>
-                  <TextField
-                    fullWidth
-                    label="图片验证码"
-                    value={captchaCode}
-                    onChange={(e) => setCaptchaCode(e.target.value)}
-                    required
-                    sx={{ flex: 1, minWidth: 180 }}
-                  />
-                  <Box
-                    component="img"
-                    src={captchaImage}
-                    alt="验证码"
-                    onClick={getCaptcha}
-                    sx={{
-                      height: 64,
-                      width: { xs: '100%', sm: 180 },
-                      maxWidth: 180,
-                      cursor: 'pointer',
-                      borderRadius: 1,
-                      bgcolor: 'action.hover',
-                      objectFit: 'contain',
-                    }}
-                  />
-                </Box>
+                <CaptchaField
+                  captcha={captcha}
+                  value={captchaCode}
+                  onChange={setCaptchaCode}
+                  onRefresh={() => void getCaptcha()}
+                  disabled={loading}
+                />
                 <Button
                   fullWidth
                   variant="contained"

@@ -43,6 +43,17 @@ export interface RegistrationConfig {
   require_email_verification: boolean
 }
 
+export type CaptchaProvider = 'system' | 'geetest'
+
+export interface CaptchaConfig {
+  provider: CaptchaProvider
+  geetest_captcha_id: string
+  geetest_captcha_key: string
+  geetest_key_configured: boolean
+  clear_geetest_key: boolean
+  revision: number
+}
+
 export interface SMTPConfig {
   host: string
   port: number
@@ -90,6 +101,7 @@ export interface SiteConfigs {
   aprs: APRSConfig
   commSettings: CommSettingsConfig
   registration: RegistrationConfig
+  captcha: CaptchaConfig
   smtp: SMTPConfig
   publicMonitor: PublicMonitorConfig
 }
@@ -140,6 +152,14 @@ export const DEFAULT_SITE_CONFIGS: SiteConfigs = {
     batch_upload_sec: 10,
   },
   registration: { require_email_verification: true },
+  captcha: {
+    provider: 'system',
+    geetest_captcha_id: '',
+    geetest_captcha_key: '',
+    geetest_key_configured: false,
+    clear_geetest_key: false,
+    revision: 1,
+  },
   smtp: {
     host: 'smtp.qq.com',
     port: 465,

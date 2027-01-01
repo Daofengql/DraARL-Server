@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"draarl/internal/captcha"
 	"draarl/internal/common"
 	"draarl/internal/config"
 	"draarl/internal/gormdb"
@@ -64,6 +65,7 @@ func New(cfg *config.Configuration) *Server {
 	// 初始化站点配置（如果数据库为空则从YAML迁移）
 	initSiteConfigs(cfg)
 	handler.InitQRLoginStore(cfg)
+	captcha.InitVendorStore(cfg)
 
 	// WebSocket Origin 白名单
 	ws.SetAllowedOrigins(allowedOrigins)
@@ -147,6 +149,7 @@ func (s *Server) setupRoutes() {
 
 		// 验证码路由（无需认证）
 		api.GET("/captcha", middleware.CaptchaRateLimit(), handler.GetCaptcha)
+		api.POST("/captcha/verify", middleware.CaptchaRateLimit(), handler.VerifyVendorCaptcha)
 
 		// 平台信息（无需认证）
 		api.GET("/platform/info", handler.GetPlatformInfo)
@@ -444,6 +447,8 @@ func (s *Server) setupRoutes() {
 			admin.PUT("/config/access-discovery", siteConfigHandler.UpdateAccessDiscoveryConfig)
 			admin.GET("/config/registration", siteConfigHandler.GetRegistrationConfig)
 			admin.PUT("/config/registration", siteConfigHandler.UpdateRegistrationConfig)
+			admin.GET("/config/captcha", siteConfigHandler.GetCaptchaConfig)
+			admin.PUT("/config/captcha", siteConfigHandler.UpdateCaptchaConfig)
 			admin.GET("/config/all", siteConfigHandler.GetAllConfigs)
 			admin.GET("/config/system", siteConfigHandler.GetSystemInfoConfig)
 			admin.GET("/config/aprs", siteConfigHandler.GetAPRSConfig)

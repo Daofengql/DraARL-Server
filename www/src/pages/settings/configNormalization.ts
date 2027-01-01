@@ -3,6 +3,7 @@ import type {
   AccessDiscoveryConfig,
   APRSConfig,
   BackendResponse,
+  CaptchaConfig,
   CommSettingsConfig,
   ConfigEntry,
   PublicMonitorAdminResponse,
@@ -20,8 +21,24 @@ export interface RawSiteConfigResponses {
   aprs: BackendResponse<APRSConfig>
   commSettings: BackendResponse<CommSettingsConfig>
   registration: BackendResponse<RegistrationConfig>
+  captcha?: BackendResponse<Partial<CaptchaConfig>>
   smtp: BackendResponse<SMTPConfig>
   publicMonitor?: BackendResponse<PublicMonitorAdminResponse>
+}
+
+export function normalizeCaptchaConfig(raw?: Partial<CaptchaConfig> | null): CaptchaConfig {
+  const defaults = createDefaultSiteConfigs().captcha
+  if (!raw) return defaults
+  return {
+    provider: raw.provider === 'geetest' ? 'geetest' : 'system',
+    geetest_captcha_id: typeof raw.geetest_captcha_id === 'string' ? raw.geetest_captcha_id.trim() : '',
+    geetest_captcha_key: '',
+    geetest_key_configured: Boolean(raw.geetest_key_configured),
+    clear_geetest_key: false,
+    revision: typeof raw.revision === 'number' && Number.isInteger(raw.revision) && raw.revision > 0
+      ? raw.revision
+      : defaults.revision,
+  }
 }
 
 export function normalizePublicMonitorConfig(raw?: Partial<PublicMonitorConfig> | null): PublicMonitorConfig {
@@ -83,6 +100,9 @@ export function normalizeSiteConfigs(responses: Partial<RawSiteConfigResponses>)
   }
   if (responses.registration?.code === 200 && responses.registration.data) {
     configs.registration = responses.registration.data
+  }
+  if (responses.captcha?.code === 200 && responses.captcha.data) {
+    configs.captcha = normalizeCaptchaConfig(responses.captcha.data)
   }
   if (responses.smtp?.code === 200 && responses.smtp.data) configs.smtp = responses.smtp.data
   if (responses.publicMonitor?.code === 200 && responses.publicMonitor.data?.config) {

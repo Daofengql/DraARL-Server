@@ -8,15 +8,37 @@ import (
 )
 
 func TestSiteConfigSensitiveKeyPolicy(t *testing.T) {
-	for _, key := range []string{"smtp.password", "keycloak.client_secret", "auth.api_key", "device.token"} {
+	for _, key := range []string{"smtp.password", "keycloak.client_secret", "auth.api_key", "device.token", "captcha.geetest_secret_key"} {
 		if !IsSensitiveSiteConfigKey(key) {
 			t.Fatalf("key %q should be sensitive", key)
 		}
 	}
-	for _, key := range []string{"smtp.host", "web.name", "broadcast.enabled"} {
+	for _, key := range []string{"smtp.host", "web.name", "broadcast.enabled", "captcha.provider", "captcha.geetest_captcha_id"} {
 		if IsSensitiveSiteConfigKey(key) {
 			t.Fatalf("key %q should not be sensitive", key)
 		}
+	}
+}
+
+func TestCaptchaConfigPublicView(t *testing.T) {
+	sys := (&CaptchaConfig{
+		Provider:          CaptchaProviderSystem,
+		GeetestCaptchaID:  "0123456789abcdef0123456789abcdef",
+		GeetestCaptchaKey: "top-secret",
+		Revision:          4,
+	}).PublicView()
+	if sys.Provider != CaptchaProviderSystem || sys.GeetestCaptchaID != "" || sys.Revision != 4 {
+		t.Fatalf("unexpected system public view: %+v", sys)
+	}
+
+	gt := (&CaptchaConfig{
+		Provider:          CaptchaProviderGeetest,
+		GeetestCaptchaID:  "0123456789abcdef0123456789abcdef",
+		GeetestCaptchaKey: "top-secret",
+		Revision:          7,
+	}).PublicView()
+	if gt.Provider != CaptchaProviderGeetest || gt.GeetestCaptchaID != "0123456789abcdef0123456789abcdef" || gt.Revision != 7 {
+		t.Fatalf("unexpected geetest public view: %+v", gt)
 	}
 }
 

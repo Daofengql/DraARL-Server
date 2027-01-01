@@ -311,10 +311,10 @@ func Login(c *gin.Context) {
 
 	log.Printf("登录请求: username=%s", req.Username)
 
-	if !VerifyCaptchaCode(req.CaptchaID, req.CaptchaCode) {
+	if !VerifyCaptchaCodeWithIP(c.Request.Context(), req.CaptchaID, req.CaptchaCode, c.ClientIP()) {
 		writeErrorResponse(c, http.StatusBadRequest, gin.H{
 			"code":    400,
-			"message": "图片验证码错误或已过期",
+			"message": "验证码错误或已过期",
 		})
 		return
 	}

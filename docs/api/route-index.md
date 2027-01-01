@@ -30,7 +30,8 @@
 | POST | /api/auth/qr/confirm | JWT | 手机确认 Web 扫码登录 |
 | POST | /api/auth/qr/reject | JWT | 手机取消 Web 扫码登录 |
 | POST | /api/auth/switch-login/:id | Admin | 直接切换为目标用户登录 |
-| GET | /api/captcha | Public | 获取图片验证码 |
+| GET | /api/captcha | Public | 获取图片验证码或极验 v4 挑战 |
+| POST | /api/captcha/verify | Public | 核验极验 v4 结果并签发单次 IP 绑定凭证 |
 | GET | /api/platform/info | Public | 平台信息 |
 | GET | /api/platform/totalstats | Public | 平台统计 |
 | GET | /api/config/public | Public | 公开站点配置 |
@@ -276,6 +277,8 @@
 | PUT | /api/config/access-discovery | Admin | 更新接入点发现配置 |
 | GET | /api/config/registration | Admin | 注册配置读取 |
 | PUT | /api/config/registration | Admin | 更新注册配置 |
+| GET | /api/config/captcha | Admin | 验证码配置读取（不含明文密钥） |
+| PUT | /api/config/captcha | Admin | 更新验证码配置（系统图片 / 极验 v4） |
 | PUT | /api/config | Admin | 通用配置更新 |
 | PUT | /api/config/icp | Admin | ICP 配置更新 |
 | PUT | /api/config/system | Admin | 系统配置更新 |

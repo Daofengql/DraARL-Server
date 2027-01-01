@@ -9,9 +9,9 @@ import { TabPanel } from '../../components/common/TabPanel'
 import { getOperatorLogs } from './api'
 import { EVENT_TYPE_COLORS, EVENT_TYPES, formatOperatorTimestamp, getEventTypeLabel } from './eventTypes'
 
-const operatorLogsTabIndex = 7
+const defaultOperatorLogsTabIndex = 7
 
-export function OperatorLogsTab({ value }: { value: number }) {
+export function OperatorLogsTab({ value, tabIndex = defaultOperatorLogsTabIndex }: { value: number; tabIndex?: number }) {
   const [logs, setLogs] = useState<OperatorLog[]>([])
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(0)
@@ -34,11 +34,11 @@ export function OperatorLogsTab({ value }: { value: number }) {
   }, [eventType, page, rowsPerPage])
 
   useEffect(() => {
-    if (value === operatorLogsTabIndex) void loadLogs()
-  }, [loadLogs, value])
+    if (value === tabIndex) void loadLogs()
+  }, [loadLogs, tabIndex, value])
 
   return (
-    <TabPanel value={value} index={operatorLogsTabIndex}>
+    <TabPanel value={value} index={tabIndex}>
       <Box sx={{ px: 2 }}>
         <Card><CardContent>
           <Typography component="h2" variant="h6" gutterBottom>操作日志</Typography>

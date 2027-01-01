@@ -71,7 +71,8 @@ func isSensitiveQueryKey(key string) bool {
 	switch strings.ToLower(strings.TrimSpace(key)) {
 	case "token", "access_token", "refresh_token", "id_token", "jwt", "authorization",
 		"api_key", "apikey", "secret", "signature", "sig",
-		"code", "password", "session_id", "email_code", "captcha_code":
+		"code", "password", "session_id", "email_code", "captcha_code",
+		"geetest_captcha_key", "pass_token", "captcha_output", "sign_token":
 		return true
 	default:
 		return false

@@ -6,10 +6,12 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"draarl/internal/accesspoint"
 	"draarl/internal/aprs"
+	"draarl/internal/captcha"
 	"draarl/internal/config"
 	"draarl/internal/gormdb"
 	oplog "draarl/internal/log"
@@ -146,6 +148,7 @@ func (h *SiteConfigHandler) GetPublicConfigs(c *gin.Context) {
 	var icpConfig *gormdb.ICPConfig
 	var systemConfig *gormdb.SystemInfoConfig
 	var registrationConfig *gormdb.RegistrationConfig
+	var captchaConfig *gormdb.PublicCaptchaConfig
 	var monitorConfig *gormdb.PublicMonitorConfig
 	var err error
 
@@ -180,6 +183,15 @@ func (h *SiteConfigHandler) GetPublicConfigs(c *gin.Context) {
 		return
 	}
 
+	captchaConfig, err = loadPublicCaptchaConfig(ctx)
+	if err != nil {
+		writeErrorResponse(c, http.StatusInternalServerError, gin.H{"code": 500, "message": "获取配置失败"})
+		return
+	}
+	if captchaConfig == nil {
+		captchaConfig = gormdb.DefaultCaptchaConfig().PublicView()
+	}
+
 	monitorConfig, err = h.loadPublicMonitorConfig(ctx)
 	if err != nil {
 		writeErrorResponse(c, http.StatusInternalServerError, gin.H{"code": 500, "message": "获取配置失败"})
@@ -199,6 +211,7 @@ func (h *SiteConfigHandler) GetPublicConfigs(c *gin.Context) {
 			"icp":             icpConfig,
 			"systemInfo":      resolveSystemInfoURLs(systemConfig),
 			"registration":    registrationConfig,
+			"captcha":         gin.H{"provider": captchaConfig.Provider, "geetest_captcha_id": captchaConfig.GeetestCaptchaID},
 			"sso_enabled":     config.Get().Keycloak.Enabled,
 			"sso_name":        ssoName,
 			"monitor_enabled": monitorConfig != nil && monitorConfig.Enabled,
@@ -237,6 +250,10 @@ func (h *SiteConfigHandler) UpdateConfig(c *gin.Context) {
 	}
 	if isReservedPublicMonitorKey(strings.TrimSpace(req.Key)) {
 		writeErrorResponse(c, http.StatusBadRequest, gin.H{"code": http.StatusBadRequest, "message": "公共实时监听大屏配置必须通过专用管理接口修改"})
+		return
+	}
+	if isReservedCaptchaKey(strings.TrimSpace(req.Key)) {
+		writeErrorResponse(c, http.StatusBadRequest, gin.H{"code": http.StatusBadRequest, "message": "验证码配置必须通过专用管理接口修改"})
 		return
 	}
 
@@ -648,6 +665,179 @@ func (h *SiteConfigHandler) UpdateRegistrationConfig(c *gin.Context) {
 	c.JSON(http.StatusOK, Response{
 		Code:    200,
 		Message: "更新成功",
+	})
+}
+
+var captchaConfigUpdateMu sync.Mutex
+
+func isReservedCaptchaKey(key string) bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(key)), "captcha.")
+}
+
+// CaptchaConfigResponse 管理员验证码配置响应（绝不返回明文密钥）
+type CaptchaConfigResponse struct {
+	Provider             string `json:"provider"`
+	GeetestCaptchaID     string `json:"geetest_captcha_id"`
+	GeetestCaptchaKey    string `json:"geetest_captcha_key"`
+	GeetestKeyConfigured bool   `json:"geetest_key_configured"`
+	Revision             int64  `json:"revision"`
+}
+
+// UpdateCaptchaConfigRequest 更新验证码配置请求
+type UpdateCaptchaConfigRequest struct {
+	Provider          string `json:"provider" binding:"required"`
+	GeetestCaptchaID  string `json:"geetest_captcha_id"`
+	GeetestCaptchaKey string `json:"geetest_captcha_key"`
+	ClearGeetestKey   bool   `json:"clear_geetest_key"`
+}
+
+func toCaptchaConfigResponse(cfg *gormdb.CaptchaConfig) CaptchaConfigResponse {
+	if cfg == nil {
+		cfg = gormdb.DefaultCaptchaConfig()
+	}
+	return CaptchaConfigResponse{
+		Provider:             cfg.Provider,
+		GeetestCaptchaID:     cfg.GeetestCaptchaID,
+		GeetestCaptchaKey:    "",
+		GeetestKeyConfigured: cfg.GeetestCaptchaKey != "",
+		Revision:             cfg.Revision,
+	}
+}
+
+// GetCaptchaConfig 获取验证码配置（管理员，密钥仅返回配置状态）
+func (h *SiteConfigHandler) GetCaptchaConfig(c *gin.Context) {
+	if _, exists := c.Get("user"); !exists {
+		writeErrorResponse(c, http.StatusUnauthorized, gin.H{"code": 401, "message": "未授权"})
+		return
+	}
+
+	cfg, err := h.repo.WithContext(c.Request.Context()).GetCaptchaConfig()
+	if err != nil {
+		writeErrorResponse(c, http.StatusInternalServerError, gin.H{"code": 500, "message": "获取验证码配置失败"})
+		return
+	}
+
+	c.JSON(http.StatusOK, Response{
+		Code:    200,
+		Message: "获取成功",
+		Data:    toCaptchaConfigResponse(cfg),
+	})
+}
+
+func resolveNextCaptchaConfig(existing *gormdb.CaptchaConfig, req UpdateCaptchaConfigRequest) (gormdb.CaptchaConfig, string, string) {
+	provider := strings.ToLower(strings.TrimSpace(req.Provider))
+	if provider != gormdb.CaptchaProviderSystem && provider != gormdb.CaptchaProviderGeetest {
+		return gormdb.CaptchaConfig{}, "", "验证码提供方仅支持 system 或 geetest"
+	}
+
+	captchaID := strings.TrimSpace(req.GeetestCaptchaID)
+	captchaKey := strings.TrimSpace(req.GeetestCaptchaKey)
+	if strings.ContainsAny(captchaID+captchaKey, "\x00\r\n") {
+		return gormdb.CaptchaConfig{}, "", "验证码配置包含非法字符"
+	}
+	if captchaID != "" && !captcha.IsValidGeetestID(captchaID) {
+		return gormdb.CaptchaConfig{}, "", "极验 Captcha ID 必须为 32 位十六进制字符"
+	}
+	if len(captchaKey) > 128 {
+		return gormdb.CaptchaConfig{}, "", "极验 Captcha Key 长度不能超过 128 个字符"
+	}
+
+	if existing == nil {
+		existing = gormdb.DefaultCaptchaConfig()
+	}
+
+	effectiveKey := existing.GeetestCaptchaKey
+	keyAction := "unchanged"
+	if req.ClearGeetestKey {
+		effectiveKey = ""
+		keyAction = "cleared"
+	} else if captchaKey != "" {
+		effectiveKey = captchaKey
+		keyAction = "updated"
+	}
+
+	if provider == gormdb.CaptchaProviderGeetest {
+		if !captcha.IsValidGeetestID(captchaID) {
+			return gormdb.CaptchaConfig{}, "", "启用极验 v4 前请填写有效的 32 位 Captcha ID"
+		}
+		if effectiveKey == "" {
+			return gormdb.CaptchaConfig{}, "", "启用极验 v4 前请配置 Captcha Key"
+		}
+	}
+
+	revision := existing.Revision
+	if revision < 1 {
+		revision = 1
+	}
+	next := gormdb.CaptchaConfig{
+		Provider:             provider,
+		GeetestCaptchaID:     captchaID,
+		GeetestCaptchaKey:    effectiveKey,
+		GeetestKeyConfigured: effectiveKey != "",
+		Revision:             revision + 1,
+	}
+	return next, keyAction, ""
+}
+
+// UpdateCaptchaConfig 更新验证码配置（管理员）
+func (h *SiteConfigHandler) UpdateCaptchaConfig(c *gin.Context) {
+	user, exists := c.Get("user")
+	if !exists {
+		writeErrorResponse(c, http.StatusUnauthorized, gin.H{"code": 401, "message": "未授权"})
+		return
+	}
+
+	userModel, userValid := user.(*gormdb.User)
+	if !userValid || userModel == nil {
+		writeErrorResponse(c, http.StatusUnauthorized, gin.H{"message": "登录状态无效，请重新登录"})
+		return
+	}
+
+	var req UpdateCaptchaConfigRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		writeErrorResponse(c, http.StatusBadRequest, gin.H{"code": 400, "message": "请求参数错误"})
+		return
+	}
+
+	captchaConfigUpdateMu.Lock()
+	defer captchaConfigUpdateMu.Unlock()
+
+	repo := h.repo.WithContext(c.Request.Context())
+	existing, err := repo.GetCaptchaConfig()
+	if err != nil {
+		writeErrorResponse(c, http.StatusInternalServerError, gin.H{"code": 500, "message": "读取现有验证码配置失败"})
+		return
+	}
+	next, keyAction, validationErr := resolveNextCaptchaConfig(existing, req)
+	if validationErr != "" {
+		writeErrorResponse(c, http.StatusBadRequest, gin.H{"code": 400, "message": validationErr})
+		return
+	}
+
+	if err := repo.SetCaptchaConfig(next); err != nil {
+		writeErrorResponse(c, http.StatusInternalServerError, gin.H{"code": 500, "message": "更新验证码配置失败"})
+		return
+	}
+
+	if configCache := cache.GetConfigCache(); configCache != nil {
+		_ = configCache.InvalidateCaptchaConfig(c.Request.Context())
+		_ = configCache.InvalidateCategory(c.Request.Context(), gormdb.CategoryCaptcha)
+		_ = configCache.InvalidateAll(c.Request.Context())
+	}
+
+	oplog.AddLog(
+		fmt.Sprintf("更新验证码配置: provider=%s, geetest_captcha_id=%s, secret_key=%s, revision=%d", next.Provider, next.GeetestCaptchaID, keyAction, next.Revision),
+		"config_update",
+		userModel.ID,
+		userModel.Name,
+		userModel.CallSign,
+		c.ClientIP(),
+	)
+
+	c.JSON(http.StatusOK, Response{
+		Code:    200,
+		Message: "更新成功",
+		Data:    toCaptchaConfigResponse(&next),
 	})
 }
 

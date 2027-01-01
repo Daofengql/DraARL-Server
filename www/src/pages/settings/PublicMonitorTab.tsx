@@ -28,10 +28,11 @@ import Settings from '@mui/icons-material/Settings'
 import { TabPanel } from '../../components/common/TabPanel'
 import type { PublicMonitorAdminStats, PublicMonitorConfig, PublicMonitorGroupBoard, PublicMonitorGroupOption } from './types'
 
-const publicMonitorTabIndex = 6
+const defaultPublicMonitorTabIndex = 6
 
 interface PublicMonitorTabProps {
   value: number
+  tabIndex?: number
   config: PublicMonitorConfig
   setConfig: Dispatch<SetStateAction<PublicMonitorConfig>>
   availableGroups: PublicMonitorGroupOption[]
@@ -52,6 +53,7 @@ function createBoardId(existingIds: Set<string>): string {
 
 export function PublicMonitorTab({
   value,
+  tabIndex = defaultPublicMonitorTabIndex,
   config,
   setConfig,
   availableGroups,
@@ -132,7 +134,7 @@ export function PublicMonitorTab({
   const effectiveBoardLimit = Math.max(1, Math.min(16, config.max_groups_per_board || 12))
 
   return (
-    <TabPanel value={value} index={publicMonitorTabIndex}>
+    <TabPanel value={value} index={tabIndex}>
       <Box sx={{ px: 2, maxWidth: 960 }}>
         <Stack spacing={3}>
           {/* 1. 全局开关与并发配额 */}

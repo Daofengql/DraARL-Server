@@ -15,6 +15,10 @@ export interface PublicConfig {
   registration: {
     require_email_verification: boolean
   }
+  captcha?: {
+    provider: 'system' | 'geetest'
+    geetest_captcha_id?: string
+  }
   sso_enabled: boolean
   sso_name: string
   monitor_enabled?: boolean
@@ -32,6 +36,10 @@ const DEFAULT_CONFIG: PublicConfig = {
   },
   registration: {
     require_email_verification: true,
+  },
+  captcha: {
+    provider: 'system',
+    geetest_captcha_id: '',
   },
   sso_enabled: false,
   sso_name: 'SSO',

@@ -1,7 +1,7 @@
 import { apiClient } from '../../services/api'
 import { logService } from '../../services'
 import type { OperatorLog } from '../../types'
-import { normalizePublicMonitorConfig, normalizeSiteConfigs, serializeSystemInfo } from './configNormalization'
+import { normalizeCaptchaConfig, normalizePublicMonitorConfig, normalizeSiteConfigs, serializeSystemInfo } from './configNormalization'
 import { buildOperatorLogParams } from './operatorLogQuery'
 import type { OperatorLogQuery } from './operatorLogQuery'
 import type {
@@ -9,6 +9,7 @@ import type {
   APRSConfig,
   APRSLogEntry,
   BackendResponse,
+  CaptchaConfig,
   CommSettingsConfig,
   ConfigEntry,
   PublicMonitorAdminResponse,
@@ -22,17 +23,18 @@ import type {
 import type { BrandResourceKind } from './brandResources'
 
 export async function getSiteConfigs(): Promise<SiteConfigs> {
-  const [icp, system, accessDiscovery, aprs, commSettings, registration, smtp] = await Promise.all([
+  const [icp, system, accessDiscovery, aprs, commSettings, registration, captcha, smtp] = await Promise.all([
     apiClient.get<BackendResponse<ConfigEntry[]>>('/api/config/category/icp'),
     apiClient.get<BackendResponse<ConfigEntry[]>>('/api/config/category/system'),
     apiClient.get<BackendResponse<AccessDiscoveryConfig>>('/api/config/access-discovery'),
     apiClient.get<BackendResponse<APRSConfig>>('/api/config/aprs'),
     apiClient.get<BackendResponse<CommSettingsConfig>>('/api/config/comm-settings'),
     apiClient.get<BackendResponse<RegistrationConfig>>('/api/config/registration'),
+    apiClient.get<BackendResponse<Partial<CaptchaConfig>>>('/api/config/captcha'),
     apiClient.get<BackendResponse<SMTPConfig>>('/api/config/smtp'),
   ])
 
-  return normalizeSiteConfigs({ icp, system, accessDiscovery, aprs, commSettings, registration, smtp })
+  return normalizeSiteConfigs({ icp, system, accessDiscovery, aprs, commSettings, registration, captcha, smtp })
 }
 
 export async function saveSystemInfo(config: SystemInfoConfig): Promise<void> {
@@ -56,6 +58,16 @@ export function saveCommSettings(config: CommSettingsConfig) {
 
 export function saveRegistration(config: RegistrationConfig) {
   return apiClient.put('/api/config/registration', config)
+}
+
+export async function saveCaptchaConfig(config: CaptchaConfig): Promise<CaptchaConfig | undefined> {
+  const response = await apiClient.put<BackendResponse<Partial<CaptchaConfig>>>('/api/config/captcha', {
+    provider: config.provider,
+    geetest_captcha_id: config.geetest_captcha_id.trim(),
+    geetest_captcha_key: config.geetest_captcha_key.trim(),
+    clear_geetest_key: config.clear_geetest_key,
+  })
+  return response.code === 200 && response.data ? normalizeCaptchaConfig(response.data) : undefined
 }
 
 export function saveSMTP(config: SMTPConfig) {

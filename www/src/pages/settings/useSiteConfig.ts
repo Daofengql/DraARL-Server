@@ -4,6 +4,7 @@ import {
   getSiteConfigs,
   saveAccessDiscovery,
   saveAPRS,
+  saveCaptchaConfig,
   saveCommSettings,
   savePublicMonitor,
   saveRegistration,
@@ -12,7 +13,7 @@ import {
 } from './api'
 import { createDefaultSiteConfigs } from './types'
 import type { PublicMonitorAdminStats, PublicMonitorGroupOption, SiteMessage } from './types'
-import { validateAccessDiscovery, validateAPRS, validateCommSettings, validatePublicMonitor } from './validation'
+import { validateAccessDiscovery, validateAPRS, validateCaptchaConfig, validateCommSettings, validatePublicMonitor } from './validation'
 import { getErrorMessage } from '../../utils/errorMessage'
 
 export function useSiteConfig() {
@@ -22,6 +23,7 @@ export function useSiteConfig() {
   const [aprs, setAPRS] = useState(defaults.aprs)
   const [commSettings, setCommSettings] = useState(defaults.commSettings)
   const [registration, setRegistration] = useState(defaults.registration)
+  const [captcha, setCaptcha] = useState(defaults.captcha)
   const [smtp, setSMTP] = useState(defaults.smtp)
   const [publicMonitor, setPublicMonitor] = useState(defaults.publicMonitor)
   const [availableMonitorGroups, setAvailableMonitorGroups] = useState<PublicMonitorGroupOption[]>([])
@@ -52,6 +54,7 @@ export function useSiteConfig() {
       setAPRS(configs.aprs)
       setCommSettings(configs.commSettings)
       setRegistration(configs.registration)
+      setCaptcha(configs.captcha)
       setSMTP(configs.smtp)
       setPublicMonitor(monitorAdmin.config)
       setAvailableMonitorGroups(monitorAdmin.available_groups)
@@ -118,6 +121,19 @@ export function useSiteConfig() {
     '保存注册设置失败',
     () => window.dispatchEvent(new CustomEvent('config-updated')),
   )
+  const handleSaveCaptcha = async () => {
+    const error = validateCaptchaConfig(captcha)
+    if (error) return showMessage('error', error)
+    await runSave(
+      async () => {
+        const saved = await saveCaptchaConfig(captcha)
+        if (saved) setCaptcha(saved)
+      },
+      '验证码设置保存成功',
+      '保存验证码设置失败',
+      () => window.dispatchEvent(new CustomEvent('config-updated')),
+    )
+  }
   const handleSaveSMTP = () => runSave(() => saveSMTP(smtp), 'SMTP配置保存成功', '保存SMTP配置失败')
 
   const handleSavePublicMonitor = async () => {
@@ -157,12 +173,13 @@ export function useSiteConfig() {
     aprs, setAPRS,
     commSettings, setCommSettings,
     registration, setRegistration,
+    captcha, setCaptcha,
     smtp, setSMTP,
     publicMonitor, setPublicMonitor, availableMonitorGroups, prunedMonitorGroupIds, monitorStats,
     message, setMessage, showMessage,
     loading, loadConfigs,
     handleSaveSystemInfo, handleSaveAccessDiscovery, handleSaveAPRS,
-    handleSaveCommSettings, handleSaveRegistration, handleSaveSMTP,
+    handleSaveCommSettings, handleSaveRegistration, handleSaveCaptcha, handleSaveSMTP,
     handleSavePublicMonitor, handleRefreshPublicMonitor,
   }
 }

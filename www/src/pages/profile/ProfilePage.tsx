@@ -50,6 +50,8 @@ import Pending from '@mui/icons-material/Pending'
 import Cancel from '@mui/icons-material/Cancel'
 import CameraAlt from '@mui/icons-material/CameraAlt'
 import { authService, ssoService, captchaService, emailAuthService } from '../../services'
+import type { CaptchaResponse } from '../../services/auth'
+import { CaptchaField } from '../../components/common/CaptchaField'
 import { AvatarCropDialog } from '../../components/AvatarCropDialog'
 import { usePublicConfig } from '../../hooks/usePublicConfig'
 import { TabPanel } from '../../components/common/TabPanel'
@@ -166,8 +168,7 @@ export function ProfilePage() {
   const [emailDialogOpen, setEmailDialogOpen] = useState(false)
   const [emailStep, setEmailStep] = useState<'old' | 'new' | 'verify'>('old')
   const [newEmail, setNewEmail] = useState('')
-  const [emailCaptchaId, setEmailCaptchaId] = useState('')
-  const [emailCaptchaImage, setEmailCaptchaImage] = useState('')
+  const [emailCaptcha, setEmailCaptcha] = useState<CaptchaResponse | null>(null)
   const [emailCaptchaCode, setEmailCaptchaCode] = useState('')
   const [oldEmailCode, setOldEmailCode] = useState('')
   const [newEmailCode, setNewEmailCode] = useState('')
@@ -398,10 +399,10 @@ export function ProfilePage() {
 
   // 修改邮箱相关处理函数
   const getEmailCaptcha = async () => {
+    setEmailCaptchaCode('')
     try {
       const res = await captchaService.getCaptcha()
-      setEmailCaptchaId(res.captcha_id)
-      setEmailCaptchaImage(res.captcha_image)
+      setEmailCaptcha(res)
     } catch {
       showMessage('error', '获取验证码失败')
     }
@@ -409,7 +410,7 @@ export function ProfilePage() {
 
   const handleSendOldEmailCode = async () => {
     if (!emailCaptchaCode) {
-      showMessage('error', '请输入图片验证码')
+      showMessage('error', emailCaptcha?.provider === 'geetest' ? '请先完成安全验证' : '请输入图片验证码')
       return
     }
     if (!user?.email) {
@@ -420,7 +421,7 @@ export function ProfilePage() {
       const res = await emailAuthService.sendCode({
         email: user.email,
         purpose: 'change_email',
-        captcha_id: emailCaptchaId,
+        captcha_id: emailCaptcha?.captcha_id || '',
         captcha_code: emailCaptchaCode,
       })
       setOldSessionId(res.session_id)
@@ -459,7 +460,7 @@ export function ProfilePage() {
 
   const handleSendNewEmailCode = async () => {
     if (!emailCaptchaCode) {
-      showMessage('error', '请输入图片验证码')
+      showMessage('error', emailCaptcha?.provider === 'geetest' ? '请先完成安全验证' : '请输入图片验证码')
       return
     }
     if (!newEmail) {
@@ -474,7 +475,7 @@ export function ProfilePage() {
       const res = await emailAuthService.sendCode({
         email: newEmail,
         purpose: 'change_email',
-        captcha_id: emailCaptchaId,
+        captcha_id: emailCaptcha?.captcha_id || '',
         captcha_code: emailCaptchaCode,
       })
       setNewSessionId(res.session_id)
@@ -1097,7 +1098,10 @@ export function ProfilePage() {
                   variant="outlined"
                   size="small"
                   startIcon={<Email />}
-                  onClick={() => setEmailDialogOpen(true)}
+                  onClick={() => {
+                    setEmailDialogOpen(true)
+                    void getEmailCaptcha()
+                  }}
                 >
                   {user?.email ? '修改邮箱' : '设置邮箱'}
                 </Button>
@@ -1401,51 +1405,13 @@ export function ProfilePage() {
                   disabled
                   fullWidth
                 />
-                <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, gap: 1, alignItems: { xs: 'stretch', sm: 'center' } }}>
-                  <TextField
-                    fullWidth
-                    label="图片验证码"
-                    value={emailCaptchaCode}
-                    onChange={(e) => setEmailCaptchaCode(e.target.value)}
-                    sx={{ flex: 1, minWidth: 180 }}
-                  />
-                  {emailCaptchaImage ? (
-                    <Box
-                      component="img"
-                      src={emailCaptchaImage}
-                      alt="验证码"
-                      onClick={getEmailCaptcha}
-                      sx={{
-                        height: 64,
-                        width: { xs: '100%', sm: 180 },
-                        maxWidth: 180,
-                        cursor: 'pointer',
-                        borderRadius: 1,
-                        bgcolor: 'action.hover',
-                        objectFit: 'contain',
-                      }}
-                    />
-                  ) : (
-                    <Box
-                      onClick={getEmailCaptcha}
-                      sx={{
-                        height: 64,
-                        width: { xs: '100%', sm: 180 },
-                        maxWidth: 180,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        cursor: 'pointer',
-                        borderRadius: 1,
-                        bgcolor: 'action.hover',
-                        color: 'text.secondary',
-                        fontSize: 12,
-                      }}
-                    >
-                      点击加载验证码
-                    </Box>
-                  )}
-                </Box>
+                <CaptchaField
+                  captcha={emailCaptcha}
+                  value={emailCaptchaCode}
+                  onChange={setEmailCaptchaCode}
+                  onRefresh={() => void getEmailCaptcha()}
+                  disabled={changingEmail}
+                />
                 <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
                   <TextField
                     label="邮箱验证码"
@@ -1487,51 +1453,13 @@ export function ProfilePage() {
                   fullWidth
                   required
                 />
-                <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, gap: 1, alignItems: { xs: 'stretch', sm: 'center' } }}>
-                  <TextField
-                    fullWidth
-                    label="图片验证码"
-                    value={emailCaptchaCode}
-                    onChange={(e) => setEmailCaptchaCode(e.target.value)}
-                    sx={{ flex: 1, minWidth: 180 }}
-                  />
-                  {emailCaptchaImage ? (
-                    <Box
-                      component="img"
-                      src={emailCaptchaImage}
-                      alt="验证码"
-                      onClick={getEmailCaptcha}
-                      sx={{
-                        height: 64,
-                        width: { xs: '100%', sm: 180 },
-                        maxWidth: 180,
-                        cursor: 'pointer',
-                        borderRadius: 1,
-                        bgcolor: 'action.hover',
-                        objectFit: 'contain',
-                      }}
-                    />
-                  ) : (
-                    <Box
-                      onClick={getEmailCaptcha}
-                      sx={{
-                        height: 64,
-                        width: { xs: '100%', sm: 180 },
-                        maxWidth: 180,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        cursor: 'pointer',
-                        borderRadius: 1,
-                        bgcolor: 'action.hover',
-                        color: 'text.secondary',
-                        fontSize: 12,
-                      }}
-                    >
-                      点击加载验证码
-                    </Box>
-                  )}
-                </Box>
+                <CaptchaField
+                  captcha={emailCaptcha}
+                  value={emailCaptchaCode}
+                  onChange={setEmailCaptchaCode}
+                  onRefresh={() => void getEmailCaptcha()}
+                  disabled={changingEmail}
+                />
                 <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
                   <TextField
                     label="新邮箱验证码"

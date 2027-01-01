@@ -368,10 +368,22 @@ export const ssoService = {
 
 // ========== 验证码相关接口 ==========
 
-// 图片验证码响应
+export type CaptchaProvider = 'system' | 'geetest'
+
+// 验证码响应（兼容系统图片与极验 v4）
 export interface CaptchaResponse {
   captcha_id: string
   captcha_image: string
+  expire: number
+  provider?: CaptchaProvider
+  public_config?: {
+    captcha_id?: string
+  }
+}
+
+export interface VendorCaptchaVerifyResponse {
+  captcha_id: string
+  captcha_code: string
   expire: number
 }
 
@@ -401,9 +413,18 @@ export interface ResetPasswordRequest {
 }
 
 export const captchaService = {
-  // 获取图片验证码
+  // 获取图片验证码或极验挑战
   async getCaptcha(): Promise<CaptchaResponse> {
     const res = await apiClient.get<BackendResponse<CaptchaResponse>>('/api/captcha')
+    return res.data!
+  },
+
+  // 核验极验 v4 结果并换取单次 IP 绑定凭证
+  async verifyVendor(captchaId: string, token: string): Promise<VendorCaptchaVerifyResponse> {
+    const res = await apiClient.post<BackendResponse<VendorCaptchaVerifyResponse>>('/api/captcha/verify', {
+      captcha_id: captchaId,
+      token,
+    })
     return res.data!
   },
 }

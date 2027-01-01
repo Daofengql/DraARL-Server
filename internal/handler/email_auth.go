@@ -64,11 +64,11 @@ func SendVerificationCode(c *gin.Context) {
 		return
 	}
 
-	// 验证图片验证码
-	if !VerifyCaptchaCode(req.CaptchaID, req.CaptchaCode) {
+	// 验证验证码
+	if !VerifyCaptchaCodeWithIP(c.Request.Context(), req.CaptchaID, req.CaptchaCode, c.ClientIP()) {
 		writeErrorResponse(c, http.StatusBadRequest, gin.H{
 			"code":    400,
-			"message": "图片验证码错误或已过期",
+			"message": "验证码错误或已过期",
 		})
 		return
 	}

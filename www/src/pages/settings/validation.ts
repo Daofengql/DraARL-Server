@@ -1,4 +1,4 @@
-import type { APRSConfig, AccessDiscoveryConfig, CommSettingsConfig, PublicMonitorConfig } from './types'
+import type { APRSConfig, AccessDiscoveryConfig, CaptchaConfig, CommSettingsConfig, PublicMonitorConfig } from './types'
 
 export function validateCommSettings(config: CommSettingsConfig): string | null {
   if (!Number.isInteger(config.retention_days) || config.retention_days < 1 || config.retention_days > 365) return '数据保留天数必须在 1-365 之间'
@@ -18,6 +18,32 @@ export function validateAPRS(config: APRSConfig): string | null {
 export function validateAccessDiscovery(config: AccessDiscoveryConfig): string | null {
   if (!/^[a-z0-9](?:[a-z0-9_-]{0,62}[a-z0-9])?$/.test(config.node_id.trim().toLowerCase())) return '节点 ID 应为 1-64 位字母、数字、横线或下划线，首尾为字母或数字'
   if (!Number.isInteger(config.udp_port) || config.udp_port < 1 || config.udp_port > 65535) return '节点 UDP 端口必须在 1-65535 之间'
+  return null
+}
+
+const GEETEST_ID_REGEX = /^[a-fA-F0-9]{32}$/
+
+export function validateCaptchaConfig(config: CaptchaConfig): string | null {
+  if (config.provider !== 'system' && config.provider !== 'geetest') {
+    return '验证码提供方仅支持系统图片或极验 v4'
+  }
+  const captchaId = config.geetest_captcha_id.trim()
+  const captchaKey = config.geetest_captcha_key.trim()
+  if (captchaId && !GEETEST_ID_REGEX.test(captchaId)) {
+    return '极验 Captcha ID 必须为 32 位十六进制字符'
+  }
+  if (captchaKey.length > 128) {
+    return '极验 Captcha Key 长度不能超过 128 个字符'
+  }
+  if (config.provider === 'geetest') {
+    if (!GEETEST_ID_REGEX.test(captchaId)) {
+      return '启用极验 v4 前请填写有效的 32 位 Captcha ID'
+    }
+    const hasEffectiveKey = (!config.clear_geetest_key && config.geetest_key_configured) || captchaKey.length > 0
+    if (!hasEffectiveKey) {
+      return '启用极验 v4 前请配置 Captcha Key'
+    }
+  }
   return null
 }
 

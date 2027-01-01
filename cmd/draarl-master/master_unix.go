@@ -271,10 +271,12 @@ loop:
 }
 
 func (d *masterDaemon) spawnWorker(mode string) (*managedWorker, error) {
-	fds, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM|unix.SOCK_CLOEXEC, 0)
+	fds, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM, 0)
 	if err != nil {
 		return nil, fmt.Errorf("create socketpair: %w", err)
 	}
+	unix.CloseOnExec(fds[0])
+	unix.CloseOnExec(fds[1])
 	parentFile := os.NewFile(uintptr(fds[0]), "hotreload-ctl-parent") // #nosec G115 -- valid socketpair fd >= 0.
 	childFile := os.NewFile(uintptr(fds[1]), "hotreload-ctl-child")   // #nosec G115 -- valid socketpair fd >= 0.
 

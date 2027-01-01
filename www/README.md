@@ -60,5 +60,5 @@ workflow 会设置它并用 `embed` build tag 将产物嵌入 Go 二进制。
 - 下行 Type 4/5 的 DraARLv1 `Reserved` 是大端 `source_group_id`；不同来源流必须使用
   独立 Opus 解码状态。
 
-完整协议见 `../docs/api/10-WebSocket协议详解.md`，前后端 API 契约见
-`../docs/api/README.md`。
+完整协议见 `../docs/protocols/websocket.md`，前后端 API 契约见
+`../docs/api/index.md`。

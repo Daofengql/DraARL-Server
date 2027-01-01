@@ -18,7 +18,7 @@ DraARL Server 使用 Go 提供 HTTP API、WebSocket 在线收发和 UDP DraARLv1
 | 在线文档 | [https://daofengql.github.io/DraARL-Server/](https://daofengql.github.io/DraARL-Server/) |
 | GitHub 仓库 | [Daofengql/DraARL-Server](https://github.com/Daofengql/DraARL-Server) |
 | 最新发布 | [GitHub Releases](https://github.com/Daofengql/DraARL-Server/releases) |
-| 当前版本 | `v2.0.2-alpha2`（以根目录 `VERSION` 和 Release 页面为准） |
+| 当前版本 | `v2.0.2-alpha3`（以根目录 `VERSION` 和 Release 页面为准） |
 | 问题反馈 | [Issues](https://github.com/Daofengql/DraARL-Server/issues) |
 | 构建发布 | [Release workflow](https://github.com/Daofengql/DraARL-Server/actions/workflows/release.yml) |
 | 文档发布 | [Docs Deploy workflow](https://github.com/Daofengql/DraARL-Server/actions/workflows/docs-pages.yml) |
@@ -28,15 +28,15 @@ DraARL Server 使用 Go 提供 HTTP API、WebSocket 在线收发和 UDP DraARLv1
 | 文档 | 说明 |
 |------|------|
 | [文档站首页](docs/index.md) | 推荐阅读顺序、文档目录、本地预览与自动发布说明 |
-| [架构设计](docs/架构设计.md) | 系统模块、数据流、部署形态和核心链路 |
-| [UDP 单机转发压力测试](docs/UDP单机转发压力测试.md) | 大规模设备 fan-out 实测、瓶颈分析和容量建议 |
-| [数据字典](docs/数据字典.md) | 数据库表、字段、索引和关系说明 |
-| [使用与说明文档](docs/usage/README.md) | 部署、账号、设备、群组、在线收发、后台、运维等功能说明 |
-| [设备接入指南](docs/usage/07-设备接入与API快速对接.md) | 设备绑定、认证、上报、配置同步和 API 快速对接 |
-| [固件与 OTA](docs/usage/09-固件与OTA升级.md) | 固件发布、版本规则、OTA 查询与下载流程 |
-| [APRS 与位置服务](docs/usage/10-APRS与位置服务.md) | APRS 配置、位置上报和地图展示说明 |
-| [DraARLv1 协议](docs/Protocol.md) | UDP 设备协议、报文结构、状态码和认证流程 |
-| [API 文档](docs/api/README.md) | HTTP API、WebSocket、错误码与完整路由索引 |
+| [架构设计](docs/architecture/system-overview.md) | 系统模块、数据流、部署形态和核心链路 |
+| [UDP 单机转发压力测试](docs/architecture/udp-benchmark.md) | 大规模设备 fan-out 实测、瓶颈分析和容量建议 |
+| [数据字典](docs/architecture/data-dictionary.md) | 数据库表、字段、索引和关系说明 |
+| [使用与说明文档](docs/guide/index.md) | 部署、账号、设备、群组、在线收发、后台、运维等功能说明 |
+| [设备接入指南](docs/protocols/device-integration.md) | 设备绑定、认证、上报、配置同步和 API 快速对接 |
+| [固件与 OTA](docs/operations/firmware-ota.md) | 固件发布、版本规则、OTA 查询与下载流程 |
+| [APRS 与位置服务](docs/operations/aprs-location.md) | APRS 配置、位置上报和地图展示说明 |
+| [DraARLv1 协议](docs/protocols/draarl-v1.md) | UDP 设备协议、报文结构、状态码和认证流程 |
+| [API 文档](docs/api/index.md) | HTTP API、WebSocket、错误码与完整路由索引 |
 
 ## 核心能力
 
@@ -118,7 +118,7 @@ curl http://127.0.0.1:9000/healthz
 
 首次管理员账号和密码可通过 `docker compose logs draarl` 查看。普通
 `docker compose down` 会保留四个命名卷；不要在没有备份时使用
-`docker compose down -v`。完整说明见[部署与配置](docs/usage/01-部署与配置.md)。
+`docker compose down -v`。完整说明见[部署与配置](docs/operations/deployment.md)。
 
 以下步骤用于不采用 Compose 的手动部署。
 
@@ -319,17 +319,17 @@ git push origin "$VERSION"
 - UDP 统一按实际 socket 对端地址认证和限速。使用 UDP 转发时应保留各设备端点；独立站间互联使用 HTTP 邀请准入，并在主 UDP 端口交换认证音频。旧 PROXY v2 配置选项会被忽略。HTTP 反向代理单独使用 `System.HTTPTrustedProxyCIDRs`。
 - 首次上线后立即修改默认管理员密码，并检查注册审核、操作证审核和设备绑定策略。
 
-更多排障内容请阅读 [运维与排障](docs/usage/08-运维与排障.md)。
+更多排障内容请阅读 [运维与排障](docs/operations/troubleshooting.md)。
 
 ## API 与协议
 
 README 不再维护大段接口清单，避免与实际路由漂移。请以文档站为准：
 
-- [API 总览](docs/api/README.md)
-- [完整路由索引](docs/api/09-完整路由索引.md)
-- [WebSocket 协议详解](docs/api/10-WebSocket协议详解.md)
-- [错误码与状态码](docs/api/11-错误码与状态码.md)
-- [DraARLv1 协议文档](docs/Protocol.md)
+- [API 总览](docs/api/index.md)
+- [完整路由索引](docs/api/route-index.md)
+- [WebSocket 协议详解](docs/protocols/websocket.md)
+- [错误码与状态码](docs/api/error-codes.md)
+- [DraARLv1 协议文档](docs/protocols/draarl-v1.md)
 
 ## 文档预览
 

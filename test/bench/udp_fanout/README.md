@@ -6,7 +6,7 @@
 
 `udp_fanout` 使用真实 DraARLv1 心跳认证和 UDP socket，测量单机在大量在线设备下的语音 fan-out 能力。工具支持一个或多个独立群组，并为每个群组安排一个同时发言的设备。
 
-历史实测结果和瓶颈分析见[UDP 单机转发压力测试](../../../docs/UDP单机转发压力测试.md)。
+历史实测结果和瓶颈分析见[UDP 单机转发压力测试](../../../docs/architecture/udp-benchmark.md)。
 
 ## 安全约束
 

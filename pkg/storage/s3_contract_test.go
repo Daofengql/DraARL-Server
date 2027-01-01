@@ -23,7 +23,7 @@ import (
 // TestS3CompatibleContract is an opt-in contract shared by MinIO, R2, COS,
 // and OSS. It deliberately uses only the S3-compatible surface used by the
 // application. Run it against a dedicated test bucket by setting the
-// DRAARL_S3_TEST_* variables documented in docs/usage/01-部署与配置.md.
+// DRAARL_S3_TEST_* variables documented in docs/operations/configuration.md.
 func TestS3CompatibleContract(t *testing.T) {
 	endpoint := strings.TrimSpace(os.Getenv("DRAARL_S3_TEST_ENDPOINT"))
 	accessKey := strings.TrimSpace(os.Getenv("DRAARL_S3_TEST_ACCESS_KEY"))

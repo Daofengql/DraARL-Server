@@ -22,14 +22,14 @@ import (
 )
 
 const (
-	qrLoginTTL         = 120 * time.Second
-	qrLoginConfirmTTL  = 30 * time.Second
-	qrStatusPending    = "pending"
-	qrStatusScanned    = "scanned"
-	qrStatusConfirmed  = "confirmed"
-	qrStatusRejected   = "rejected"
-	qrStatusExpired    = "expired"
-	qrLoginTokenPrefix = "draarl://qr-login?token="
+	qrLoginTTL        = 120 * time.Second
+	qrLoginConfirmTTL = 30 * time.Second
+	qrStatusPending   = "pending"
+	qrStatusScanned   = "scanned"
+	qrStatusConfirmed = "confirmed"
+	qrStatusRejected  = "rejected"
+	qrStatusExpired   = "expired"
+	qrLoginURIPrefix  = "draarl://qr-login?token="
 )
 
 type qrLoginSession struct {
@@ -255,7 +255,7 @@ func CreateQRLogin(c *gin.Context) {
 		"code": 200,
 		"data": gin.H{
 			"qr_token":   token,
-			"qr_content": qrLoginTokenPrefix + token,
+			"qr_content": qrLoginURIPrefix + token,
 			"expires_in": int(qrLoginTTL.Seconds()),
 		},
 	})

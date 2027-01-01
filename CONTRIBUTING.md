@@ -45,7 +45,7 @@ Go 使用 gofmt、显式错误处理和请求上下文。HTTP 下游传递 `c.Re
 
 handler 使用 `writeErrorResponse`/`writeRepositoryError`。`code` 保留 HTTP 数字状态，`error_code` 为稳定类别，`message` 是用户提示，保留已有业务错误码。取消为 408/request_canceled、超时为 504/request_timeout、缺失为 404/resource_not_found。5xx 不包含内部 error/detail；不要在 message 拼接 SQL、路径或 err.Error()。鉴权中间件与 WS 握手保留各自协议格式。
 
-API 路由/请求类型修改后运行 `go run ./tools/openapi`，提交生成文件。迁移遵循 [迁移与回退](docs/database-migrations.md)，前端遵循 [组件规范](docs/frontend-components.md)。测试应复现用户行为，不能只重复实现。
+API 路由/请求类型修改后运行 `go run ./tools/openapi`，提交生成文件。迁移遵循 [迁移与回退](docs/operations/database-migrations.md)，前端遵循 [组件规范](docs/architecture/frontend-components.md)。测试应复现用户行为，不能只重复实现。
 
 ## 提交和审查
 

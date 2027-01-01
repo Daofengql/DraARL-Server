@@ -44,4 +44,4 @@ npm run build
 ```
 
 依赖真实 MySQL/S3 的契约测试通过环境变量选择性启用；命令和隔离要求见
-`../docs/usage/01-部署与配置.md` 及相关测试源码。
+`../docs/operations/deployment.md` 及相关测试源码。

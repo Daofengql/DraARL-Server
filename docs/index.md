@@ -5,103 +5,104 @@ title: DraARL Server 文档
 <div class="docs-hero">
   <div>
     <p class="docs-kicker">DRAARL SERVER / DOCUMENTATION</p>
-    <h1>从部署到设备接入，所有资料集中在这里。</h1>
-    <p class="docs-lead">这套文档面向部署人员、平台管理员、普通用户、设备开发者和客户端开发者。内容随 DraARL Server 源码发布，行为事实以当前代码、配置模板和根目录 <code>VERSION</code> 为准。</p>
+    <h1>从部署到设备接入，按角色快速查找。</h1>
+    <p class="docs-lead">这套文档面向部署运维、平台管理员、普通用户、设备开发者和客户端开发者。所有目录与文件名均统一为英文路径，内容随 DraARL Server 源码维护，行为事实以当前代码、配置模板和根目录 <code>VERSION</code> 为准。</p>
     <div class="docs-actions">
-      <a class="md-button md-button--primary" href="usage/01-部署与配置/">开始部署</a>
+      <a class="md-button md-button--primary" href="operations/deployment/">开始部署</a>
       <a class="md-button" href="api/">查看 API</a>
+      <a class="md-button" href="protocols/draarl-v1/">DraARLv1 协议</a>
     </div>
   </div>
   <div class="docs-hero-meta">
     <span class="docs-meta-label">DOCUMENT STATUS</span>
     <strong>持续维护</strong>
     <span>GitHub Pages · MkDocs Material</span>
-    <span>支持全文搜索、章节导航、代码复制和移动端阅读</span>
+    <span>支持日/暗色主题切换、Mermaid 图表、全文搜索和代码复制</span>
   </div>
 </div>
 
 ## 按场景进入
 
 <div class="docs-card-grid">
-  <a class="docs-card" href="usage/01-部署与配置/">
+  <a class="docs-card" href="operations/">
     <span class="docs-card-index">01</span>
-    <strong>新部署或升级</strong>
-    <span>环境要求、配置、Docker Compose、手动部署和升级检查。</span>
-    <small>部署与配置 →</small>
+    <strong>部署与运维</strong>
+    <span>环境准备、Docker Compose、完整配置项、数据库迁移、后台、OTA 与故障排查。</span>
+    <small>进入部署与运维 →</small>
   </a>
-  <a class="docs-card" href="usage/06-管理员后台/">
+  <a class="docs-card" href="guide/">
     <span class="docs-card-index">02</span>
-    <strong>平台管理员</strong>
-    <span>用户审核、设备、群组、站点配置、资源和运维入口。</span>
-    <small>管理与运维 →</small>
+    <strong>使用指南</strong>
+    <span>账号登录（含 Web 扫码）、控制台、设备绑定、群组、在线收发和通联日志。</span>
+    <small>进入使用指南 →</small>
   </a>
-  <a class="docs-card" href="usage/04-设备与群组/">
+  <a class="docs-card" href="protocols/">
     <span class="docs-card-index">03</span>
-    <strong>普通用户</strong>
-    <span>账号、用户控制台、设备绑定、群组和在线收发。</span>
-    <small>使用说明 →</small>
+    <strong>设备与协议</strong>
+    <span>设备快速接入、自主切组、DraARLv1 UDP 报文、WebSocket 与客户端资源分发。</span>
+    <small>进入设备与协议 →</small>
   </a>
-  <a class="docs-card" href="usage/07-设备接入与API快速对接/">
+  <a class="docs-card" href="api/">
     <span class="docs-card-index">04</span>
-    <strong>设备或客户端开发者</strong>
-    <span>接入流程、认证、配置同步、API 示例和兼容边界。</span>
-    <small>设备接入 →</small>
+    <strong>API 参考</strong>
+    <span>完整 HTTP REST 接口、错误码、路由索引与自动生成的 OpenAPI 3.1 规范。</span>
+    <small>进入 API 参考 →</small>
   </a>
-  <a class="docs-card" href="Protocol/">
+  <a class="docs-card" href="architecture/">
     <span class="docs-card-index">05</span>
-    <strong>协议实现者</strong>
-    <span>DraARLv1 UDP 报文、字段定义、设备型号和状态码。</span>
-    <small>协议文档 →</small>
-  </a>
-  <a class="docs-card" href="架构设计/">
-    <span class="docs-card-index">06</span>
     <strong>架构与性能</strong>
-    <span>系统模块、数据流、容量测试、数据库和前端工程约定。</span>
-    <small>架构与性能 →</small>
+    <span>系统架构图、数据字典、多中心互联、公共大屏设计与压测报告。</span>
+    <small>进入架构与性能 →</small>
+  </a>
+  <a class="docs-card" href="releases/">
+    <span class="docs-card-index">06</span>
+    <strong>版本记录</strong>
+    <span>各版本变更说明以及跨版本升级与回滚指引。</span>
+    <small>进入版本记录 →</small>
   </a>
 </div>
 
-## 推荐阅读顺序
+## 推荐阅读路径
 
 ### 新部署或运维人员
 
-1. [架构设计](架构设计.md) 了解模块、数据流和部署形态。
-2. [部署与配置](usage/01-部署与配置.md) 完成服务启动和配置检查。
-3. [运维与排障](usage/08-运维与排障.md) 处理常见故障和运行检查。
-4. [数据库迁移](database-migrations.md) 执行版本升级和回退。
+1. [系统架构总览](architecture/system-overview.md) 了解模块边界、数据流和部署形态。
+2. [部署与发布](operations/deployment.md) 完成服务安装、启动与发布构建。
+3. [配置文件与存储迁移参考](operations/configuration.md) 核对 `config.yaml` 与对象存储参数。
+4. [数据库迁移与回退](operations/database-migrations.md) 与 [运维与排障](operations/troubleshooting.md) 处理升级和异常排查。
 
-### 平台管理员
+### 平台管理员与普通用户
 
-1. [管理员后台](usage/06-管理员后台.md) 了解管理功能和权限边界。
-2. [数据字典](数据字典.md) 查询数据库表、字段和索引。
-3. [资源上传与站点配置](api/07-资源上传与站点配置.md) 配置公开资源、SMTP、APRS 和存储。
+1. [使用指南总览](guide/index.md) 了解站点导航与核心能力。
+2. [账号、登录与权限](guide/accounts-and-auth.md) 完成注册、SSO 或 Web 扫码登录。
+3. [设备与群组](guide/devices-and-groups.md) 与 [在线收发与通信记录](guide/radio-and-records.md) 使用设备绑定、切组与实时通联。
+4. [管理员后台](operations/admin-console.md) 管理用户审批、设备、群组、站点配置与资源中心。
 
 ### 设备或客户端开发者
 
-1. [设备接入与 API 快速对接](usage/07-设备接入与API快速对接.md) 了解接入流程。
-2. [DraARLv1 协议](Protocol.md) 实现 UDP 报文和设备认证。
-3. [API 文档总览](api/README.md) 查阅 HTTP API、权限和错误处理。
-4. [WebSocket 协议](api/10-WebSocket协议详解.md) 接入浏览器幽灵设备和实时通信。
+1. [设备与协议总览](protocols/index.md) 选择硬件、公网对讲机（NetRadio）、幽灵客户端或监听大屏接入路径。
+2. [设备接入与 API 快速对接](protocols/device-integration.md) 了解动态码绑定与 `/api/device/self/*` 自主切组。
+3. [DraARLv1 协议](protocols/draarl-v1.md) 实现 UDP 报文、设备型号与 TLV 参数同步。
+4. [API 参考总览](api/index.md) 与 [WebSocket 协议](protocols/websocket.md) 完成前后端与实时媒体对接。
 
 ## 文档约定
 
-- 版本事实以仓库根目录 `VERSION` 为准。
-- 配置默认值以 `config.yaml.example` 和 `internal/config/config.go` 为准。
-- API 路由以 `internal/server/server.go` 和对应 handler 为准。
-- `JWT` 表示需要 `Authorization: Bearer <access_token>`；`Admin` 表示管理员权限。
-- 历史升级资料会明确标记；运行行为以当前代码和配置模板为准。
+- 版本事实以仓库根目录 `VERSION` 为准；配置默认值以 `config.yaml.example` 和 `internal/config/config.go` 为准。
+- API 路由以 `internal/server/server.go` 和对应 handler 为准；机器可读规范位于 `docs/api/openapi.json`。
+- `JWT` 表示 `Authorization: Bearer <access_token>`；`Admin` 表示管理员权限；`DeviceControl` 表示设备级短期自控凭证。
+- 历史审计与验证报告归档在仓库 `docs/archive/` 目录中，默认不发布到在线文档站。
 
-## 本地预览与发布
+## 本地预览与构建
 
 ```bash
 pip install -r docs/requirements.txt
 mkdocs serve
 ```
 
-构建静态站点：
+严格构建检查：
 
 ```bash
 mkdocs build --strict
 ```
 
-GitHub Actions 工作流位于 `.github/workflows/docs-pages.yml`，会在 `master` 分支文档变更、手动触发或 Release 工作流成功后构建并发布到 [GitHub Pages](https://daofengql.github.io/DraARL-Server/)。
+GitHub Actions 工作流位于 `.github/workflows/docs-pages.yml`，会在 `master` 分支文档变更、手动触发或 Release 工作流成功后自动构建并发布到 [GitHub Pages](https://daofengql.github.io/DraARL-Server/)。

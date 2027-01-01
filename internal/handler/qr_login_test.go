@@ -66,7 +66,7 @@ func TestQRLoginStateMachineAndOneTimeTicket(t *testing.T) {
 		t.Fatal(err)
 	}
 	token := createResp.Data.Token
-	if !isValidQRToken(token) || createResp.Data.Content != qrLoginTokenPrefix+token {
+	if !isValidQRToken(token) || createResp.Data.Content != qrLoginURIPrefix+token {
 		t.Fatalf("unexpected create payload: %+v", createResp.Data)
 	}
 

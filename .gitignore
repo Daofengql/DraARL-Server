@@ -89,7 +89,7 @@ dist/
 # Development notes
 TODO*.md
 !todo.md
-!docs/todo-validation-*.md
+!docs/archive/todo-validation-*.md
 bugs.md
 
 .claude/

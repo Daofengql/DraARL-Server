@@ -31,10 +31,8 @@ import {
 import { encodeQrCode, qrCodeToSvgPath } from '../../utils/qrCode'
 import { launchAppScheme } from '../../utils/appScheme'
 import { usePublicConfig } from '../../hooks/usePublicConfig'
-import { useSiteLogo } from '../../hooks/useSiteLogo'
 import { usePageTitle } from '../../hooks/usePageTitle'
 import { PublicPageLayout } from '../../components/layout'
-import { AntennaIcon } from '../../components/icons/BlueprintIcons'
 import { CaptchaField } from '../../components/common/CaptchaField'
 
 type MobileAuthStatus = 'idle' | 'creating' | QRLoginStatus | 'error'
@@ -539,7 +537,6 @@ export function LoginPage() {
     }
   }
 
-  const logoUrl = useSiteLogo()
   const siteName = config.systemInfo.name || 'DraARL'
   const siteShorthand = config.systemInfo.nameshorthand || 'DraARL'
 
@@ -692,40 +689,20 @@ export function LoginPage() {
               py: { xs: 3, md: 4 },
             }}
           >
-            <Box sx={{ textAlign: 'left', mb: 2 }}>
-              <Typography variant="caption" color="secondary.main" sx={{ display: 'block', mb: 1 }}>
+            <Box sx={{ textAlign: 'left', mb: 2.5 }}>
+              <Typography
+                variant="caption"
+                color="secondary.main"
+                sx={{ display: 'block', mb: 1, letterSpacing: '0.08em' }}
+              >
                 {siteShorthand} / 账户接入
               </Typography>
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.75 }}>
-                {logoUrl ? (
-                  <Box
-                    component="img"
-                    src={logoUrl}
-                    alt={siteName}
-                    onClick={() => navigate('/')}
-                    sx={{
-                      height: 40,
-                      maxWidth: 168,
-                      objectFit: 'contain',
-                      cursor: 'pointer',
-                      flexShrink: 0,
-                    }}
-                    onError={(e) => {
-                      (e.target as HTMLImageElement).style.display = 'none'
-                    }}
-                  />
-                ) : (
-                  <AntennaIcon sx={{ fontSize: 32, color: 'secondary.main', flexShrink: 0 }} />
-                )}
-                <Box sx={{ minWidth: 0 }}>
-                  <Typography variant="h2" component="h1" sx={{ lineHeight: 1.2 }}>
-                    登录控制台
-                  </Typography>
-                  <Typography variant="body2" color="text.secondary" noWrap>
-                    {siteName}
-                  </Typography>
-                </Box>
-              </Box>
+              <Typography variant="h2" component="h1" sx={{ lineHeight: 1.2, mb: 0.5 }}>
+                登录控制台
+              </Typography>
+              <Typography variant="body2" color="text.secondary">
+                {siteName}
+              </Typography>
             </Box>
 
             {error && (

@@ -10,7 +10,14 @@ import (
 
 // ConfigCache 系统配置缓存管理器
 type ConfigCache struct {
-	cache *TwoLevelCache
+	cache       *TwoLevelCache
+	loadCaptcha func(context.Context) (*gormdb.CaptchaConfig, error)
+}
+
+type cachedPublicCaptchaConfig struct {
+	Provider         string `json:"provider"`
+	GeetestCaptchaID string `json:"geetest_captcha_id,omitempty"`
+	Revision         int64  `json:"revision"`
 }
 
 // ConfigCacheConfig 配置缓存配置
@@ -256,17 +263,31 @@ func (c *ConfigCache) GetRegistrationConfig(ctx context.Context) (*gormdb.Regist
 func (c *ConfigCache) GetPublicCaptchaConfig(ctx context.Context) (*gormdb.PublicCaptchaConfig, error) {
 	key := captchaConfigKey()
 
-	var config gormdb.PublicCaptchaConfig
-	if err := c.cache.Get(ctx, key, &config); err == nil {
-		return &config, nil
+	var cached cachedPublicCaptchaConfig
+	if err := c.cache.Get(ctx, key, &cached); err == nil && cached.Revision > 0 {
+		return &gormdb.PublicCaptchaConfig{
+			Provider:         cached.Provider,
+			GeetestCaptchaID: cached.GeetestCaptchaID,
+			Revision:         cached.Revision,
+		}, nil
 	}
 
-	dbConfig, err := gormdb.GetSiteConfigRepo().WithContext(ctx).GetCaptchaConfig()
+	loader := c.loadCaptcha
+	if loader == nil {
+		loader = func(loadCtx context.Context) (*gormdb.CaptchaConfig, error) {
+			return gormdb.GetSiteConfigRepo().WithContext(loadCtx).GetCaptchaConfig()
+		}
+	}
+	dbConfig, err := loader(ctx)
 	if err != nil {
 		return nil, err
 	}
 	publicView := dbConfig.PublicView()
-	_ = c.cache.Set(ctx, key, publicView, 0)
+	_ = c.cache.Set(ctx, key, cachedPublicCaptchaConfig{
+		Provider:         publicView.Provider,
+		GeetestCaptchaID: publicView.GeetestCaptchaID,
+		Revision:         publicView.Revision,
+	}, 0)
 	return publicView, nil
 }
 

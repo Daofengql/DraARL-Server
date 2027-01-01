@@ -19,6 +19,7 @@ func TestCloseAllForHandoffSendsGoingAway(t *testing.T) {
 
 	deviceReady := make(chan struct{})
 	monitorReady := make(chan struct{})
+	var devCloseCh, monCloseCh chan struct{}
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		conn, err := upgrader.Upgrade(w, r, nil)
@@ -36,6 +37,9 @@ func TestCloseAllForHandoffSendsGoingAway(t *testing.T) {
 				t.Errorf("RegisterGhostDevice failed: %v", err)
 			}
 			dev.StartWriter()
+			dev.writeMu.Lock()
+			devCloseCh = dev.closeCh
+			dev.writeMu.Unlock()
 			close(deviceReady)
 		case "/monitor":
 			mc := &MonitorConn{
@@ -48,6 +52,9 @@ func TestCloseAllForHandoffSendsGoingAway(t *testing.T) {
 			}
 			manager.RegisterMonitorConn(mc, nil)
 			mc.StartWriter()
+			mc.writeMu.Lock()
+			monCloseCh = mc.closeCh
+			mc.writeMu.Unlock()
 			close(monitorReady)
 		}
 	}))
@@ -103,4 +110,20 @@ func TestCloseAllForHandoffSendsGoingAway(t *testing.T) {
 
 	assertGoingAway("device", devConn)
 	assertGoingAway("monitor", monConn)
+
+	// Wait for both writer loops to finish draining metrics before returning,
+	// so trailing wsWritesDrained updates cannot leak into later package tests.
+	for _, entry := range []struct {
+		name string
+		ch   chan struct{}
+	}{
+		{name: "device", ch: devCloseCh},
+		{name: "monitor", ch: monCloseCh},
+	} {
+		select {
+		case <-entry.ch:
+		case <-time.After(3 * time.Second):
+			t.Fatalf("%s writer loop did not exit after CloseAllForHandoff", entry.name)
+		}
+	}
 }

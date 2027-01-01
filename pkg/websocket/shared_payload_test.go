@@ -126,6 +126,7 @@ func TestBroadcastSharesSinglePayloadAcrossDevices(t *testing.T) {
 	wsWritesDropped.Store(0)
 	wsWritesDrained.Store(0)
 	wsWritesEvicted.Store(0)
+	wsWritesStale.Store(0)
 
 	manager := NewWSConnectionManager()
 	first := &WSDevice{UserID: 1, SSID: 105, GroupID: 9001, DeviceType: DeviceTypeGhost, IsOnline: true, writeCh: newWriteQueue(1)}
@@ -164,6 +165,7 @@ func TestBroadcastToManySlowClientsStaysBoundedAndNonBlocking(t *testing.T) {
 	wsWritesDropped.Store(0)
 	wsWritesDrained.Store(0)
 	wsWritesEvicted.Store(0)
+	wsWritesStale.Store(0)
 
 	const groupID = 9101
 	const deviceCount = 2000
